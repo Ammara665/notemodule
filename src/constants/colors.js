@@ -1,0 +1,16 @@
+export const colors = {
+  primary: "#2C1810",
+  primaryLight: "#5C3D2E",
+  gold: "#C9A84C",
+  goldLight: "#D4AF6A",
+  background: "#F5EFE6",
+  surface: "#FFFFFF",
+  surfaceWarm: "#EDE4D8",
+  textPrimary: "#2C1810",
+  textSecondary: "#5C3D2E",
+  textMuted: "#9C8170",
+  border: "#D4C4B0",
+  success: "#22c55e",
+  danger: "#ef4444",
+  warning: "#f59e0b",
+}

@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Image,
   TouchableOpacity,
+  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,6 +15,8 @@ import useAppStore from "../../../src/store/useAppStore";
 import { colors } from "../../../src/constants/colors";
 import { typography } from "../../../src/constants/typography";
 import QuickAssignModal from "../../../src/components/QuickAssignModal";
+import AppHeader from "../../../src/components/AppHeader";
+import { deleteAppointment } from "../../../src/firebase/firestoreService";
 
 const MEETING_SLOTS = [
   { slotNumber: 1, slotTime: "10:20 - 10:40" },
@@ -38,10 +41,45 @@ export default function DelegateDetailScreen() {
   const delegate = delegates.find((d) => d.id === id);
   const delegateAppointments = appointments.filter((a) => a.delegateId === id);
 
+  function handleDeleteAppointment(appointment) {
+    Alert.alert(
+      "Remove Meeting",
+      "Remove meeting with " +
+        appointment.supplierName +
+        " at " +
+        appointment.slotTime +
+        "?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await deleteAppointment({
+                id: appointment.id,
+                delegateId: appointment.personId || appointment.delegateId,
+                supplierId: appointment.supplierId,
+                slotNumber: appointment.slotNumber,
+                personType: appointment.personType || "delegate",
+                personId: appointment.personId || appointment.delegateId,
+              });
+            } catch (e) {
+              Alert.alert("Error", e.message);
+            }
+          },
+        },
+      ]
+    );
+  }
+
   if (!delegate) {
     return (
-      <SafeAreaView style={styles.centered}>
-        <Text style={styles.notFound}>Delegate not found</Text>
+      <SafeAreaView style={styles.safe} edges={[]}>
+        <AppHeader showBack onBackPress={() => router.back()} showEdit={false} />
+        <View style={styles.centered}>
+          <Text style={styles.notFound}>Delegate not found</Text>
+        </View>
       </SafeAreaView>
     );
   }
@@ -49,20 +87,9 @@ export default function DelegateDetailScreen() {
   const progressWidth = (delegateAppointments.length / 8) * 100 + "%";
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={() => router.back()}
-          activeOpacity={0.7}
-          style={styles.backButton}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.primary} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>
-          {delegate.name}
-        </Text>
-      </View>
-
+    <SafeAreaView style={styles.safe} edges={[]}>
+      <AppHeader showBack onBackPress={() => router.back()} showEdit={false} />
+      <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.profileSection}>
           <View style={styles.profileRow}>
@@ -126,15 +153,53 @@ export default function DelegateDetailScreen() {
                 <Text style={styles.timeLabel}>{slot.slotTime}</Text>
 
                 {appointment ? (
-                  <View style={[styles.slotCard, styles.slotCardFilled]}>
-                    <View style={styles.slotCardRow}>
-                      <View style={styles.dotGold} />
-                      <Text style={styles.slotName}>
-                        {appointment.supplierName}
-                      </Text>
+                  isAdminDelegates ? (
+                    <TouchableOpacity
+                      style={[styles.slotCard, styles.slotCardFilled]}
+                      activeOpacity={0.7}
+                      onPress={() => handleDeleteAppointment(appointment)}
+                    >
+                      <View style={styles.slotCardRow}>
+                        <View style={styles.dotGold} />
+                        <Text style={styles.slotName}>
+                          {appointment.supplierName}
+                        </Text>
+                      </View>
+                      <Text style={styles.slotSubtext}>Confirmed meeting</Text>
+                      {appointment.personType === "speaker" ? (
+                        <View style={styles.speakerSlotTag}>
+                          <Text style={styles.speakerSlotTagText}>
+                            Speaker slot
+                          </Text>
+                        </View>
+                      ) : null}
+                      <View style={styles.deleteHint}>
+                        <Ionicons
+                          name="trash-outline"
+                          size={12}
+                          color={colors.danger}
+                        />
+                        <Text style={styles.deleteHintText}>Tap to remove</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={[styles.slotCard, styles.slotCardFilled]}>
+                      <View style={styles.slotCardRow}>
+                        <View style={styles.dotGold} />
+                        <Text style={styles.slotName}>
+                          {appointment.supplierName}
+                        </Text>
+                      </View>
+                      <Text style={styles.slotSubtext}>Confirmed meeting</Text>
+                      {appointment.personType === "speaker" ? (
+                        <View style={styles.speakerSlotTag}>
+                          <Text style={styles.speakerSlotTagText}>
+                            Speaker slot
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
-                    <Text style={styles.slotSubtext}>Confirmed meeting</Text>
-                  </View>
+                  )
                 ) : (
                   <TouchableOpacity
                     style={[styles.slotCard, styles.slotCardEmpty]}
@@ -173,11 +238,16 @@ export default function DelegateDetailScreen() {
         fixedItem={delegate}
         fixedSlot={quickAssignSlot}
       />
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    // backgroundColor: colors.navy,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -191,24 +261,6 @@ const styles = StyleSheet.create({
   notFound: {
     fontSize: typography.md,
     color: colors.textMuted,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  backButton: {
-    marginRight: 12,
-  },
-  headerTitle: {
-    fontSize: typography.lg,
-    fontWeight: typography.bold,
-    color: colors.primary,
-    flex: 1,
   },
   scrollContent: {
     paddingBottom: 40,
@@ -365,6 +417,19 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginTop: 2,
   },
+  speakerSlotTag: {
+    alignSelf: "flex-start",
+    backgroundColor: "#fffbeb",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    marginTop: 4,
+  },
+  speakerSlotTagText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.gold,
+  },
   availableText: {
     fontSize: typography.sm,
     color: colors.textMuted,
@@ -374,5 +439,15 @@ const styles = StyleSheet.create({
     fontSize: typography.xs,
     color: colors.gold,
     marginTop: 2,
+  },
+  deleteHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 6,
+  },
+  deleteHintText: {
+    fontSize: typography.xs,
+    color: colors.danger,
   },
 });

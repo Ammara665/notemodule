@@ -49,6 +49,7 @@ function getMeetingBadge(totalMeetings) {
 export default function AppointmentModal({ visible, onClose }) {
   const activeEvent = useAppStore((state) => state.activeEvent);
   const delegates = useAppStore((state) => state.delegates);
+  const speakers = useAppStore((state) => state.speakers);
   const suppliers = useAppStore((state) => state.suppliers);
   const appointments = useAppStore((state) => state.appointments);
 
@@ -72,13 +73,23 @@ export default function AppointmentModal({ visible, onClose }) {
     ? (selectedSupplier.slots || []).filter((slot) => slot.delegateId === null)
     : [];
 
-  const availableDelegates = selectedSlot
-    ? delegates.filter(
-        (delegate) =>
+  const combinedList = [
+    ...delegates.map((d) => ({ ...d, personType: "delegate" })),
+    ...speakers.map((s) => ({ ...s, personType: "speaker" })),
+  ];
+
+  const availablePeople = selectedSlot
+    ? combinedList.filter(
+        (person) =>
           !appointments.some(
             (appointment) =>
-              appointment.slotNumber === selectedSlot.slotNumber &&
-              appointment.delegateId === delegate.id
+              appointment.personId === person.id &&
+              appointment.slotNumber === selectedSlot.slotNumber
+          ) &&
+          !appointments.some(
+            (appointment) =>
+              appointment.delegateId === person.id &&
+              appointment.slotNumber === selectedSlot.slotNumber
           )
       )
     : [];
@@ -92,6 +103,10 @@ export default function AppointmentModal({ visible, onClose }) {
     setLoading(true);
     try {
       await createAppointment({
+        personId: selectedDelegate.id,
+        personName: selectedDelegate.name,
+        personType: selectedDelegate.personType,
+        personOrganisation: selectedDelegate.organisation || "",
         delegateId: selectedDelegate.id,
         delegateName: selectedDelegate.name,
         supplierId: selectedSupplier.id,
@@ -120,7 +135,7 @@ export default function AppointmentModal({ visible, onClose }) {
   function getStepTitle() {
     if (step === 1) return "Select Supplier";
     if (step === 2) return "Select Time Slot";
-    return "Select Delegate";
+    return "Select Delegate or Speaker";
   }
 
   function renderStep1() {
@@ -230,11 +245,11 @@ export default function AppointmentModal({ visible, onClose }) {
           <Text style={styles.summarySlot}>{selectedSlot?.slotTime}</Text>
         </View>
 
-        {availableDelegates.length === 0 ? (
+        {availablePeople.length === 0 ? (
           <View style={styles.emptyState}>
             <Ionicons name="people-outline" size={40} color={colors.border} />
             <Text style={styles.emptyTitle}>
-              No delegates available for this slot
+              No delegates or speakers available for this slot
             </Text>
             <Text style={styles.emptySubtitle}>
               All delegates are busy at this time
@@ -246,13 +261,13 @@ export default function AppointmentModal({ visible, onClose }) {
         ) : (
           <>
             <FlatList
-              data={availableDelegates}
-              keyExtractor={(item) => item.id}
+              data={availablePeople}
+              keyExtractor={(item) => item.personType + "-" + item.id}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ paddingBottom: 12 }}
-              renderItem={({ item: delegate }) => {
-                const selected = selectedDelegate?.id === delegate.id;
-                const badge = getMeetingBadge(delegate.totalMeetings ?? 0);
+              renderItem={({ item: person }) => {
+                const selected = selectedDelegate?.id === person.id;
+                const badge = getMeetingBadge(person.totalMeetings ?? 0);
 
                 return (
                   <TouchableOpacity
@@ -262,38 +277,59 @@ export default function AppointmentModal({ visible, onClose }) {
                         ? styles.listCardSelected
                         : styles.listCardDefault,
                     ]}
-                    onPress={() => setSelectedDelegate(delegate)}
+                    onPress={() => setSelectedDelegate(person)}
                     activeOpacity={0.8}
                   >
-                    {delegate.photo ? (
+                    {person.photo ? (
                       <Image
-                        source={{ uri: delegate.photo }}
+                        source={{ uri: person.photo }}
                         style={styles.avatar}
                       />
                     ) : (
                       <View style={styles.avatarFallback}>
                         <Text style={styles.avatarLetter}>
-                          {(delegate.name || "?").charAt(0).toUpperCase()}
+                          {(person.name || "?").charAt(0).toUpperCase()}
                         </Text>
                       </View>
                     )}
                     <View style={styles.cardInfo}>
-                      <Text style={styles.cardName}>{delegate.name}</Text>
-                      {delegate.jobTitle ? (
-                        <Text style={styles.jobTitle}>{delegate.jobTitle}</Text>
+                      <Text style={styles.cardName}>{person.name}</Text>
+                      {person.jobTitle ? (
+                        <Text style={styles.jobTitle}>{person.jobTitle}</Text>
                       ) : null}
-                      {delegate.organisation ? (
+                      {person.organisation ? (
                         <Text style={styles.organisation}>
-                          {delegate.organisation}
+                          {person.organisation}
                         </Text>
                       ) : null}
                     </View>
-                    <View
-                      style={[styles.badge, { backgroundColor: badge.bg }]}
-                    >
-                      <Text style={[styles.badgeText, { color: badge.text }]}>
-                        {badge.label}
-                      </Text>
+                    <View style={styles.rightCol}>
+                      <View
+                        style={
+                          person.personType === "speaker"
+                            ? styles.typeTagSpeaker
+                            : styles.typeTagDelegate
+                        }
+                      >
+                        <Text
+                          style={
+                            person.personType === "speaker"
+                              ? styles.typeTagSpeakerText
+                              : styles.typeTagDelegateText
+                          }
+                        >
+                          {person.personType === "speaker"
+                            ? "Speaker"
+                            : "Delegate"}
+                        </Text>
+                      </View>
+                      <View
+                        style={[styles.badge, { backgroundColor: badge.bg }]}
+                      >
+                        <Text style={[styles.badgeText, { color: badge.text }]}>
+                          {badge.label}
+                        </Text>
+                      </View>
                     </View>
                   </TouchableOpacity>
                 );
@@ -522,6 +558,32 @@ const styles = StyleSheet.create({
     fontSize: typography.xs,
     color: colors.textMuted,
     marginTop: 2,
+  },
+  rightCol: {
+    alignItems: "flex-end",
+    gap: 6,
+  },
+  typeTagDelegate: {
+    backgroundColor: "#eff6ff",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  typeTagDelegateText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: "#3b82f6",
+  },
+  typeTagSpeaker: {
+    backgroundColor: "#fffbeb",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  typeTagSpeakerText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.gold,
   },
   badge: {
     paddingHorizontal: 10,

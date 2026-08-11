@@ -26,6 +26,7 @@ export default function QuickAssignModal({
 }) {
   const activeEvent = useAppStore((state) => state.activeEvent);
   const delegates = useAppStore((state) => state.delegates);
+  const speakers = useAppStore((state) => state.speakers);
   const suppliers = useAppStore((state) => state.suppliers);
   const appointments = useAppStore((state) => state.appointments);
 
@@ -50,20 +51,29 @@ export default function QuickAssignModal({
         )
       : [];
 
-  const availableDelegates =
+  const combinedList = [
+    ...delegates.map((d) => ({ ...d, personType: "delegate" })),
+    ...speakers.map((s) => ({ ...s, personType: "speaker" })),
+  ];
+
+  const availablePeople =
     mode === "supplier" && fixedSlot
-      ? delegates.filter(
-          (delegate) =>
+      ? combinedList.filter(
+          (person) =>
             !appointments.some(
               (appointment) =>
-                appointment.delegateId === delegate.id &&
+                appointment.personId === person.id &&
+                appointment.slotNumber === fixedSlot.slotNumber
+            ) &&
+            !appointments.some(
+              (appointment) =>
+                appointment.delegateId === person.id &&
                 appointment.slotNumber === fixedSlot.slotNumber
             )
         )
       : [];
 
-  const listData =
-    mode === "delegate" ? availableSuppliers : availableDelegates;
+  const listData = mode === "delegate" ? availableSuppliers : availablePeople;
 
   async function handleConfirm() {
     if (!selectedItem) {
@@ -85,6 +95,10 @@ export default function QuickAssignModal({
         });
       } else {
         await createAppointment({
+          personId: selectedItem.id,
+          personName: selectedItem.name,
+          personType: selectedItem.personType,
+          personOrganisation: selectedItem.organisation || "",
           delegateId: selectedItem.id,
           delegateName: selectedItem.name,
           supplierId: fixedItem.id,
@@ -156,7 +170,7 @@ export default function QuickAssignModal({
               <Text style={styles.emptyTitle}>
                 {mode === "delegate"
                   ? "No suppliers available at this time"
-                  : "No delegates available at this time"}
+                  : "No delegates or speakers available at this time"}
               </Text>
               <Text style={styles.emptySubtitle}>
                 All are booked at this slot
@@ -165,7 +179,11 @@ export default function QuickAssignModal({
           ) : (
             <FlatList
               data={listData}
-              keyExtractor={(item) => item.id}
+              keyExtractor={(item) =>
+                mode === "supplier"
+                  ? item.personType + "-" + item.id
+                  : item.id
+              }
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ paddingBottom: 8 }}
               renderItem={({ item }) => {
@@ -208,7 +226,30 @@ export default function QuickAssignModal({
                     )}
 
                     <View style={styles.info}>
-                      <Text style={styles.itemName}>{item.name}</Text>
+                      <View style={styles.nameRow}>
+                        <Text style={styles.itemName}>{item.name}</Text>
+                        {mode === "supplier" ? (
+                          <View
+                            style={
+                              item.personType === "speaker"
+                                ? styles.typeTagSpeaker
+                                : styles.typeTagDelegate
+                            }
+                          >
+                            <Text
+                              style={
+                                item.personType === "speaker"
+                                  ? styles.typeTagSpeakerText
+                                  : styles.typeTagDelegateText
+                              }
+                            >
+                              {item.personType === "speaker"
+                                ? "Speaker"
+                                : "Delegate"}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
 
                       {mode === "delegate" ? (
                         <>
@@ -406,10 +447,39 @@ const styles = StyleSheet.create({
   info: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
   itemName: {
     fontSize: typography.md,
     fontWeight: typography.bold,
     color: colors.textPrimary,
+    flex: 1,
+  },
+  typeTagDelegate: {
+    backgroundColor: "#eff6ff",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  typeTagDelegateText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: "#3b82f6",
+  },
+  typeTagSpeaker: {
+    backgroundColor: "#fffbeb",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  typeTagSpeakerText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.gold,
   },
   category: {
     fontSize: typography.xs,

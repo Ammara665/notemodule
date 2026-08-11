@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-const useAppStore = create((set) => ({
+const useAppStore = create((set, get) => ({
 
   // Active Event
   activeEvent: null,
@@ -14,6 +14,18 @@ const useAppStore = create((set) => ({
   suppliers: [],
   setSuppliers: (suppliers) => set({ suppliers }),
 
+  // Speakers
+  speakers: [],
+  setSpeakers: (speakers) => set({ speakers }),
+
+  // Panels
+  panels: [],
+  setPanels: (panels) => set({ panels }),
+
+  // Agenda
+  agenda: [],
+  setAgenda: (agenda) => set({ agenda }),
+
   // Appointments
   appointments: [],
   setAppointments: (appointments) => set({ appointments }),
@@ -22,24 +34,75 @@ const useAppStore = create((set) => ({
   isAdminDelegates: false,
   isAdminSuppliers: false,
   isAdminSchedule: false,
+  isAdminSpeakers: false,
+  isAdminPanel: false,
+  isAdminAgenda: false,
   setAdminDelegates: (val) => set({ isAdminDelegates: val }),
   setAdminSuppliers: (val) => set({ isAdminSuppliers: val }),
   setAdminSchedule: (val) => set({ isAdminSchedule: val }),
+  setAdminSpeakers: (val) => set({ isAdminSpeakers: val }),
+  setAdminPanel: (val) => set({ isAdminPanel: val }),
+  setAdminAgenda: (val) => set({ isAdminAgenda: val }),
   resetAdminModes: () => set({
     isAdminDelegates: false,
     isAdminSuppliers: false,
     isAdminSchedule: false,
+    isAdminSpeakers: false,
+    isAdminPanel: false,
+    isAdminAgenda: false,
   }),
+
+  // PIN modal (shared across screens via AppHeader)
+  pinModalVisible: false,
+  activePinTab: null,
+  openPinModal: (tab) => set({ pinModalVisible: true, activePinTab: tab }),
+  closePinModal: () => set({ pinModalVisible: false }),
+
+  requestAdminToggle: (tabName) => {
+    const state = get();
+    if (tabName === "delegates" && state.isAdminDelegates) {
+      set({ isAdminDelegates: false });
+      return;
+    }
+    if (tabName === "suppliers" && state.isAdminSuppliers) {
+      set({ isAdminSuppliers: false });
+      return;
+    }
+    if (tabName === "schedule" && state.isAdminSchedule) {
+      set({ isAdminSchedule: false });
+      return;
+    }
+    if (tabName === "speakers" && state.isAdminSpeakers) {
+      set({ isAdminSpeakers: false });
+      return;
+    }
+    set({ pinModalVisible: true, activePinTab: tabName });
+  },
+
+  unlockAdminForTab: (tabName) => {
+    if (tabName === "delegates") set({ isAdminDelegates: true });
+    if (tabName === "suppliers") set({ isAdminSuppliers: true });
+    if (tabName === "schedule") set({ isAdminSchedule: true });
+    if (tabName === "speakers") set({ isAdminSpeakers: true });
+  },
 
   // Clear everything on event change
   clearStore: () => set({
     activeEvent: null,
     delegates: [],
     suppliers: [],
+    speakers: [],
+    panels: [],
+    agenda: [],
     appointments: [],
     isAdminDelegates: false,
     isAdminSuppliers: false,
     isAdminSchedule: false,
+    isAdminSpeakers: false,
+    isAdminPanel: false,
+    isAdminAgenda: false,
+    pinModalVisible: false,
+    activePinTab: null,
   }),
 
 }));

@@ -10,6 +10,7 @@ import {
   onSnapshot,
   query,
   where,
+  orderBy,
   writeBatch,
   increment,
   serverTimestamp,
@@ -238,20 +239,24 @@ export function listenToAppointments(eventId, callback) {
 
 export async function createAppointment(data) {
   try {
+    const personId = data.personId || data.delegateId;
+    const personName = data.personName || data.delegateName;
+    const personType = data.personType || "delegate";
+    const personOrganisation = data.personOrganisation || "";
+    const delegateId = data.delegateId || personId;
+    const delegateName = data.delegateName || personName;
+
     const conflictQuery = query(
       collection(db, "appointments"),
       where("eventId", "==", data.eventId),
-      where("delegateId", "==", data.delegateId),
+      where("personId", "==", personId),
       where("slotNumber", "==", data.slotNumber)
     );
     const conflictSnapshot = await getDocs(conflictQuery);
 
     if (!conflictSnapshot.empty) {
       throw new Error(
-        "CONFLICT:" +
-          data.delegateName +
-          " already has a meeting at " +
-          data.slotTime
+        "CONFLICT: " + personName + " already has a meeting at " + data.slotTime
       );
     }
 
@@ -260,11 +265,23 @@ export async function createAppointment(data) {
     const appointmentRef = doc(collection(db, "appointments"));
     batch.set(appointmentRef, {
       ...data,
+      personId,
+      personName,
+      personType,
+      personOrganisation,
+      delegateId,
+      delegateName,
       createdAt: serverTimestamp(),
     });
 
-    const delegateRef = doc(db, "delegates", data.delegateId);
-    batch.update(delegateRef, { totalMeetings: increment(1) });
+    if (personType === "delegate") {
+      const delegateRef = doc(db, "delegates", personId);
+      batch.update(delegateRef, { totalMeetings: increment(1) });
+    }
+    if (personType === "speaker") {
+      const speakerRef = doc(db, "speakers", personId);
+      batch.update(speakerRef, { totalMeetings: increment(1) });
+    }
 
     const supplierRef = doc(db, "suppliers", data.supplierId);
     const supplierDoc = await getDoc(supplierRef);
@@ -276,8 +293,8 @@ export async function createAppointment(data) {
       slot.slotNumber === data.slotNumber
         ? {
             ...slot,
-            delegateId: data.delegateId,
-            delegateName: data.delegateName,
+            delegateId,
+            delegateName,
           }
         : slot
     );
@@ -297,8 +314,16 @@ export async function deleteAppointment(appointment) {
     const appointmentRef = doc(db, "appointments", appointment.id);
     batch.delete(appointmentRef);
 
-    const delegateRef = doc(db, "delegates", appointment.delegateId);
-    batch.update(delegateRef, { totalMeetings: increment(-1) });
+    if (appointment.personType === "delegate") {
+      const delegateRef = doc(db, "delegates", appointment.personId);
+      batch.update(delegateRef, { totalMeetings: increment(-1) });
+    } else if (appointment.personType === "speaker") {
+      const speakerRef = doc(db, "speakers", appointment.personId);
+      batch.update(speakerRef, { totalMeetings: increment(-1) });
+    } else if (appointment.delegateId) {
+      const delegateRef = doc(db, "delegates", appointment.delegateId);
+      batch.update(delegateRef, { totalMeetings: increment(-1) });
+    }
 
     const supplierRef = doc(db, "suppliers", appointment.supplierId);
     const supplierDoc = await getDoc(supplierRef);
@@ -346,6 +371,187 @@ export async function getSupplierAppointments(supplierId, eventId) {
     );
     const snapshot = await getDocs(q);
     return snapshot.docs.map(mapDoc);
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+// SECTION 5 — SPEAKERS
+
+export async function getSpeakers(eventId) {
+  try {
+    const q = query(
+      collection(db, "speakers"),
+      where("eventId", "==", eventId)
+    );
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(mapDoc);
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export function listenToSpeakers(eventId, callback) {
+  try {
+    const q = query(
+      collection(db, "speakers"),
+      where("eventId", "==", eventId)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        callback(snapshot.docs.map(mapDoc));
+      },
+      (error) => {
+        throw new Error(error.message);
+      }
+    );
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function addSpeaker(data) {
+  try {
+    const docRef = await addDoc(collection(db, "speakers"), {
+      ...data,
+      totalMeetings: 0,
+      createdAt: serverTimestamp(),
+    });
+    return docRef.id;
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function updateSpeaker(speakerId, data) {
+  try {
+    await updateDoc(doc(db, "speakers", speakerId), data);
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deleteSpeaker(speakerId) {
+  try {
+    await deleteDoc(doc(db, "speakers", speakerId));
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+// SECTION 6 — PANELS
+
+export async function getPanels(eventId) {
+  try {
+    const q = query(
+      collection(db, "panels"),
+      where("eventId", "==", eventId),
+      orderBy("createdAt")
+    );
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map(mapDoc);
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export function listenToPanels(eventId, callback) {
+  try {
+    const q = query(
+      collection(db, "panels"),
+      where("eventId", "==", eventId)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        callback(snapshot.docs.map(mapDoc));
+      },
+      (error) => {
+        throw new Error(error.message);
+      }
+    );
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function addPanel(data) {
+  try {
+    const docRef = await addDoc(collection(db, "panels"), {
+      ...data,
+      createdAt: serverTimestamp(),
+    });
+    return docRef.id;
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function updatePanel(panelId, data) {
+  try {
+    await updateDoc(doc(db, "panels", panelId), data);
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deletePanel(panelId) {
+  try {
+    await deleteDoc(doc(db, "panels", panelId));
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+// SECTION 7 — AGENDA
+
+export function listenToAgenda(eventId, callback) {
+  try {
+    const q = query(
+      collection(db, "agenda"),
+      where("eventId", "==", eventId)
+    );
+    return onSnapshot(
+      q,
+      (snapshot) => {
+        const items = snapshot.docs
+          .map(mapDoc)
+          .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+        callback(items);
+      },
+      (error) => {
+        throw new Error(error.message);
+      }
+    );
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function addAgenda(data) {
+  try {
+    const docRef = await addDoc(collection(db, "agenda"), {
+      ...data,
+      createdAt: serverTimestamp(),
+    });
+    return docRef.id;
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function updateAgenda(agendaId, data) {
+  try {
+    await updateDoc(doc(db, "agenda", agendaId), data);
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function deleteAgenda(agendaId) {
+  try {
+    await deleteDoc(doc(db, "agenda", agendaId));
   } catch (error) {
     throw new Error(error.message);
   }

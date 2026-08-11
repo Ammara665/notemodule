@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Image,
   Alert,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -20,6 +21,7 @@ import {
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 import SupplierModal from "../../src/components/SupplierModal";
+import AppHeader from "../../src/components/AppHeader";
 
 function getSlotsBadge(slots) {
   if (!slots || slots.length === 0) {
@@ -58,9 +60,22 @@ export default function SuppliersScreen() {
   const suppliers = useAppStore((state) => state.suppliers);
   const setSuppliers = useAppStore((state) => state.setSuppliers);
   const isAdminSuppliers = useAppStore((state) => state.isAdminSuppliers);
+  const requestAdminToggle = useAppStore((state) => state.requestAdminToggle);
   const [loading, setLoading] = useState(true);
   const [supplierModalVisible, setSupplierModalVisible] = useState(false);
   const [selectedSupplier, setSelectedSupplier] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const filteredPartners = useMemo(() => {
+    if (!searchQuery.trim()) return suppliers;
+    const q = searchQuery.toLowerCase().trim();
+    return suppliers.filter(
+      (s) =>
+        s.name?.toLowerCase().includes(q) ||
+        s.category?.toLowerCase().includes(q) ||
+        s.description?.toLowerCase().includes(q)
+    );
+  }, [suppliers, searchQuery]);
 
   useEffect(() => {
     if (activeEvent) {
@@ -94,34 +109,83 @@ export default function SuppliersScreen() {
     );
   }
 
+  function renderHeader() {
+    return (
+      <AppHeader
+        showBack={false}
+        showEdit
+        isAdminActive={isAdminSuppliers}
+        onEditPress={() => requestAdminToggle("suppliers")}
+      />
+    );
+  }
+
+  function renderSearchBar() {
+    return (
+      <View style={styles.searchWrap}>
+        <View style={styles.searchBar}>
+          <Ionicons
+            name="search-outline"
+            size={18}
+            color={colors.textMuted}
+          />
+          <TextInput
+            style={styles.searchInput}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search partners..."
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {searchQuery.length > 0 ? (
+            <TouchableOpacity onPress={() => setSearchQuery("")}>
+              <Ionicons
+                name="close-circle"
+                size={18}
+                color={colors.textMuted}
+              />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
   if (loading) {
     return (
-      <SafeAreaView style={styles.centered}>
-        <ActivityIndicator size="large" color={colors.gold} />
+      <SafeAreaView style={styles.safe} edges={[]}>
+        {renderHeader()}
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.gold} />
+        </View>
       </SafeAreaView>
     );
   }
 
   if (!suppliers || suppliers.length === 0) {
     return (
-      <SafeAreaView style={styles.centered}>
-        <Ionicons name="business-outline" size={48} color={colors.border} />
-        <Text style={styles.emptyTitle}>No suppliers added yet</Text>
-        {isAdminSuppliers ? (
-          <Text style={styles.emptyHint}>Tap + to add a supplier</Text>
-        ) : null}
-        {isAdminSuppliers ? (
-          <TouchableOpacity
-            style={styles.fab}
-            onPress={() => {
-              setSelectedSupplier(null);
-              setSupplierModalVisible(true);
-            }}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="add" size={28} color={colors.surface} />
-          </TouchableOpacity>
-        ) : null}
+      <SafeAreaView style={styles.safe} edges={[]}>
+        {renderHeader()}
+        <View style={styles.centered}>
+          <Ionicons name="business-outline" size={48} color={colors.border} />
+          <Text style={styles.emptyTitle}>No suppliers added yet</Text>
+          {isAdminSuppliers ? (
+            <Text style={styles.emptyHint}>Tap + to add a supplier</Text>
+          ) : null}
+          {isAdminSuppliers ? (
+            <TouchableOpacity
+              style={styles.fab}
+              onPress={() => {
+                setSelectedSupplier(null);
+                setSupplierModalVisible(true);
+              }}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="add" size={28} color={colors.surface} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
         <SupplierModal
           visible={supplierModalVisible}
           onClose={() => {
@@ -135,9 +199,32 @@ export default function SuppliersScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.safe} edges={[]}>
+      {renderHeader()}
+      <View style={styles.container}>
+      {renderSearchBar()}
+      {searchQuery && filteredPartners.length > 0 ? (
+        <Text style={styles.resultsCount}>
+          {filteredPartners.length +
+            " result" +
+            (filteredPartners.length === 1 ? "" : "s") +
+            " found"}
+        </Text>
+      ) : null}
+
+      {filteredPartners.length === 0 && searchQuery ? (
+        <View style={styles.centered}>
+          <Ionicons name="search-outline" size={48} color={colors.border} />
+          <Text style={styles.emptyTitle}>
+            {"No results for \"" + searchQuery + "\""}
+          </Text>
+          <TouchableOpacity onPress={() => setSearchQuery("")}>
+            <Text style={styles.clearSearch}>Clear search</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
       <FlatList
-        data={suppliers}
+        data={filteredPartners}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
@@ -219,6 +306,7 @@ export default function SuppliersScreen() {
           );
         }}
       />
+      )}
 
       {isAdminSuppliers ? (
         <TouchableOpacity
@@ -240,11 +328,16 @@ export default function SuppliersScreen() {
         }}
         supplier={selectedSupplier}
       />
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    // backgroundColor: colors.navy,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -264,6 +357,41 @@ const styles = StyleSheet.create({
     color: colors.gold,
     fontSize: typography.sm,
     marginTop: 8,
+  },
+  clearSearch: {
+    color: colors.gold,
+    fontSize: typography.sm,
+    marginTop: 8,
+  },
+  searchWrap: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.background,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: typography.sm,
+    color: colors.textPrimary,
+    padding: 0,
+  },
+  resultsCount: {
+    fontSize: typography.xs,
+    color: colors.textMuted,
+    paddingHorizontal: 16,
+    paddingVertical: 4,
   },
   listContent: {
     paddingHorizontal: 16,

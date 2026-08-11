@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "DLS Connect",
-    "slug": "dls-connect",
+    "slug": "dentalleadersumit",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -9,22 +9,26 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.dlsconnect.app",
+      "buildNumber": "1.0.0"
     },
     "android": {
+      "package": "com.dlsconnect.app",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#F5EFE6",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#1a2744"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.expoTask"
+      "predictiveBackGestureEnabled": false
     },
     "web": {
       "output": "static",
       "favicon": "./assets/images/favicon.png"
+    },
+    "splash": {
+      "backgroundColor": "#1a2744"
     },
     "plugins": [
       "expo-router",
@@ -47,6 +51,13 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "7d8bd257-25aa-482a-b48e-dfeb1b83b8dc"
+      }
+    },
+    "owner": "ammarahamayous-team"
   }
 }

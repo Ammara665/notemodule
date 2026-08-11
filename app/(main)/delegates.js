@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Image,
   Alert,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -20,6 +21,7 @@ import {
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 import DelegateModal from "../../src/components/DelegateModal";
+import AppHeader from "../../src/components/AppHeader";
 
 function getMeetingBadge(totalMeetings) {
   if (totalMeetings === 0) {
@@ -56,9 +58,22 @@ export default function DelegatesScreen() {
   const delegates = useAppStore((state) => state.delegates);
   const setDelegates = useAppStore((state) => state.setDelegates);
   const isAdminDelegates = useAppStore((state) => state.isAdminDelegates);
+  const requestAdminToggle = useAppStore((state) => state.requestAdminToggle);
   const [loading, setLoading] = useState(true);
   const [delegateModalVisible, setDelegateModalVisible] = useState(false);
   const [selectedDelegate, setSelectedDelegate] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const filteredDelegates = useMemo(() => {
+    if (!searchQuery.trim()) return delegates;
+    const q = searchQuery.toLowerCase().trim();
+    return delegates.filter(
+      (d) =>
+        d.name?.toLowerCase().includes(q) ||
+        d.jobTitle?.toLowerCase().includes(q) ||
+        d.organisation?.toLowerCase().includes(q)
+    );
+  }, [delegates, searchQuery]);
 
   useEffect(() => {
     if (activeEvent) {
@@ -92,34 +107,83 @@ export default function DelegatesScreen() {
     );
   }
 
+  function renderHeader() {
+    return (
+      <AppHeader
+        showBack={false}
+        showEdit
+        isAdminActive={isAdminDelegates}
+        onEditPress={() => requestAdminToggle("delegates")}
+      />
+    );
+  }
+
+  function renderSearchBar() {
+    return (
+      <View style={styles.searchWrap}>
+        <View style={styles.searchBar}>
+          <Ionicons
+            name="search-outline"
+            size={18}
+            color={colors.textMuted}
+          />
+          <TextInput
+            style={styles.searchInput}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search delegates..."
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {searchQuery.length > 0 ? (
+            <TouchableOpacity onPress={() => setSearchQuery("")}>
+              <Ionicons
+                name="close-circle"
+                size={18}
+                color={colors.textMuted}
+              />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
   if (loading) {
     return (
-      <SafeAreaView style={styles.centered}>
-        <ActivityIndicator size="large" color={colors.gold} />
+      <SafeAreaView style={styles.safe} edges={[]}>
+        {renderHeader()}
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.gold} />
+        </View>
       </SafeAreaView>
     );
   }
 
   if (!delegates || delegates.length === 0) {
     return (
-      <SafeAreaView style={styles.centered}>
-        <Ionicons name="people-outline" size={48} color={colors.border} />
-        <Text style={styles.emptyTitle}>No delegates added yet</Text>
-        {isAdminDelegates ? (
-          <Text style={styles.emptyHint}>Tap + to add a delegate</Text>
-        ) : null}
-        {isAdminDelegates ? (
-          <TouchableOpacity
-            style={styles.fab}
-            onPress={() => {
-              setSelectedDelegate(null);
-              setDelegateModalVisible(true);
-            }}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="add" size={28} color={colors.surface} />
-          </TouchableOpacity>
-        ) : null}
+      <SafeAreaView style={styles.safe} edges={[]}>
+        {renderHeader()}
+        <View style={styles.centered}>
+          <Ionicons name="people-outline" size={48} color={colors.border} />
+          <Text style={styles.emptyTitle}>No delegates added yet</Text>
+          {isAdminDelegates ? (
+            <Text style={styles.emptyHint}>Tap + to add a delegate</Text>
+          ) : null}
+          {isAdminDelegates ? (
+            <TouchableOpacity
+              style={styles.fab}
+              onPress={() => {
+                setSelectedDelegate(null);
+                setDelegateModalVisible(true);
+              }}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="add" size={28} color={colors.surface} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
         <DelegateModal
           visible={delegateModalVisible}
           onClose={() => {
@@ -133,9 +197,32 @@ export default function DelegatesScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.safe} edges={[]}>
+      {renderHeader()}
+      <View style={styles.container}>
+      {renderSearchBar()}
+      {searchQuery && filteredDelegates.length > 0 ? (
+        <Text style={styles.resultsCount}>
+          {filteredDelegates.length +
+            " result" +
+            (filteredDelegates.length === 1 ? "" : "s") +
+            " found"}
+        </Text>
+      ) : null}
+
+      {filteredDelegates.length === 0 && searchQuery ? (
+        <View style={styles.centered}>
+          <Ionicons name="search-outline" size={48} color={colors.border} />
+          <Text style={styles.emptyTitle}>
+            {"No results for \"" + searchQuery + "\""}
+          </Text>
+          <TouchableOpacity onPress={() => setSearchQuery("")}>
+            <Text style={styles.clearSearch}>Clear search</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
       <FlatList
-        data={delegates}
+        data={filteredDelegates}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
@@ -212,6 +299,7 @@ export default function DelegatesScreen() {
           );
         }}
       />
+      )}
 
       {isAdminDelegates ? (
         <TouchableOpacity
@@ -233,11 +321,16 @@ export default function DelegatesScreen() {
         }}
         delegate={selectedDelegate}
       />
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    // backgroundColor: colors.navy,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -257,6 +350,41 @@ const styles = StyleSheet.create({
     color: colors.gold,
     fontSize: typography.sm,
     marginTop: 8,
+  },
+  clearSearch: {
+    color: colors.gold,
+    fontSize: typography.sm,
+    marginTop: 8,
+  },
+  searchWrap: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.background,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: typography.sm,
+    color: colors.textPrimary,
+    padding: 0,
+  },
+  resultsCount: {
+    fontSize: typography.xs,
+    color: colors.textMuted,
+    paddingHorizontal: 16,
+    paddingVertical: 4,
   },
   listContent: {
     paddingHorizontal: 16,

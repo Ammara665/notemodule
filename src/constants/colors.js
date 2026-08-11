@@ -1,6 +1,8 @@
 export const colors = {
   primary: "#2C1810",
   primaryLight: "#5C3D2E",
+  navy: "#1a2744",
+  navyDark: "#002A57",
   gold: "#C9A84C",
   goldLight: "#D4AF6A",
   background: "#F5EFE6",

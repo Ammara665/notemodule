@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { View, TouchableOpacity } from "react-native";
+import { View } from "react-native";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import PinModal from "../../src/components/PinModal";
@@ -8,88 +7,16 @@ import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 
 export default function MainLayout() {
-  const [pinModalVisible, setPinModalVisible] = useState(false);
-  const [activePinTab, setActivePinTab] = useState(null);
-
-  const isAdminDelegates = useAppStore((state) => state.isAdminDelegates);
-  const setAdminDelegates = useAppStore((state) => state.setAdminDelegates);
-  const isAdminSuppliers = useAppStore((state) => state.isAdminSuppliers);
-  const setAdminSuppliers = useAppStore((state) => state.setAdminSuppliers);
-  const isAdminSchedule = useAppStore((state) => state.isAdminSchedule);
-  const setAdminSchedule = useAppStore((state) => state.setAdminSchedule);
-
-  function handleEditPress(tabName) {
-    if (tabName === "delegates") {
-      if (isAdminDelegates) {
-        setAdminDelegates(false);
-        return;
-      }
-    }
-    if (tabName === "suppliers") {
-      if (isAdminSuppliers) {
-        setAdminSuppliers(false);
-        return;
-      }
-    }
-    if (tabName === "schedule") {
-      if (isAdminSchedule) {
-        setAdminSchedule(false);
-        return;
-      }
-    }
-
-    setActivePinTab(tabName);
-    setPinModalVisible(true);
-  }
-
-  function handlePinSuccess() {
-    if (activePinTab === "delegates") setAdminDelegates(true);
-    if (activePinTab === "suppliers") setAdminSuppliers(true);
-    if (activePinTab === "schedule") setAdminSchedule(true);
-  }
-
-  function getEditIconColor(tabName) {
-    if (tabName === "delegates" && isAdminDelegates) return colors.danger;
-    if (tabName === "suppliers" && isAdminSuppliers) return colors.danger;
-    if (tabName === "schedule" && isAdminSchedule) return colors.danger;
-    return colors.gold;
-  }
-
-  function getEditIconName(tabName) {
-    if (tabName === "delegates" && isAdminDelegates) return "lock-open-outline";
-    if (tabName === "suppliers" && isAdminSuppliers) return "lock-open-outline";
-    if (tabName === "schedule" && isAdminSchedule) return "lock-open-outline";
-    return "create-outline";
-  }
-
-  function EditButton({ tabName }) {
-    return (
-      <TouchableOpacity
-        onPress={() => handleEditPress(tabName)}
-        style={{ paddingRight: 16 }}
-        activeOpacity={0.7}
-      >
-        <Ionicons
-          name={getEditIconName(tabName)}
-          size={22}
-          color={getEditIconColor(tabName)}
-        />
-      </TouchableOpacity>
-    );
-  }
+  const pinModalVisible = useAppStore((state) => state.pinModalVisible);
+  const activePinTab = useAppStore((state) => state.activePinTab);
+  const closePinModal = useAppStore((state) => state.closePinModal);
+  const unlockAdminForTab = useAppStore((state) => state.unlockAdminForTab);
 
   return (
     <View style={{ flex: 1 }}>
       <Tabs
         screenOptions={{
-          headerShown: true,
-          headerStyle: { backgroundColor: colors.primary },
-          headerTitleStyle: {
-            color: colors.surface,
-            fontSize: typography.lg,
-            fontWeight: typography.bold,
-          },
-          headerTintColor: colors.surface,
+          headerShown: false,
           tabBarStyle: {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
@@ -113,7 +40,35 @@ export default function MainLayout() {
           }}
         />
         <Tabs.Screen
+          name="speakers"
+          options={{
+            href: null,
+            headerShown: false,
+          }}
+        />
+        <Tabs.Screen
+          name="panel"
+          options={{
+            href: null,
+            headerShown: false,
+          }}
+        />
+        <Tabs.Screen
+          name="agenda"
+          options={{
+            href: null,
+            headerShown: false,
+          }}
+        />
+        <Tabs.Screen
           name="delegate/[id]"
+          options={{
+            href: null,
+            headerShown: false,
+          }}
+        />
+        <Tabs.Screen
+          name="speaker/[id]"
           options={{
             href: null,
             headerShown: false,
@@ -126,12 +81,11 @@ export default function MainLayout() {
             headerShown: false,
           }}
         />
+
         <Tabs.Screen
           name="delegates"
           options={{
             title: "Delegates",
-            headerTitle: "Delegates",
-            headerRight: () => <EditButton tabName="delegates" />,
             tabBarIcon: ({ color, size, focused }) => (
               <Ionicons
                 name={focused ? "people" : "people-outline"}
@@ -144,9 +98,7 @@ export default function MainLayout() {
         <Tabs.Screen
           name="suppliers"
           options={{
-            title: "Suppliers",
-            headerTitle: "Suppliers",
-            headerRight: () => <EditButton tabName="suppliers" />,
+            title: "Partner",
             tabBarIcon: ({ color, size, focused }) => (
               <Ionicons
                 name={focused ? "business" : "business-outline"}
@@ -159,9 +111,7 @@ export default function MainLayout() {
         <Tabs.Screen
           name="schedule"
           options={{
-            title: "Schedule",
-            headerTitle: "Schedule",
-            headerRight: () => <EditButton tabName="schedule" />,
+            title: "Meeting Schedule",
             tabBarIcon: ({ color, size, focused }) => (
               <Ionicons
                 name={focused ? "calendar" : "calendar-outline"}
@@ -171,12 +121,13 @@ export default function MainLayout() {
             ),
           }}
         />
+
       </Tabs>
 
       <PinModal
         visible={pinModalVisible}
-        onClose={() => setPinModalVisible(false)}
-        onSuccess={handlePinSuccess}
+        onClose={closePinModal}
+        onSuccess={() => unlockAdminForTab(activePinTab)}
         tabName={activePinTab || ""}
       />
     </View>

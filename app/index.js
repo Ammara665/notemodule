@@ -4,28 +4,70 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { colors } from "../src/constants/colors";
 import { typography } from "../src/constants/typography";
-import { getActiveEvent } from "../src/firebase/firestoreService";
+import {
+  listenToDelegates,
+  listenToSuppliers,
+  listenToSpeakers,
+  listenToAppointments,
+  listenToPanels,
+  listenToAgenda,
+  getActiveEvent,
+} from "../src/firebase/firestoreService";
 import useAppStore from "../src/store/useAppStore";
 
 export default function SplashScreen() {
   const router = useRouter();
-  const setActiveEvent = useAppStore((state) => state.setActiveEvent);
+  const {
+    setActiveEvent,
+    setDelegates,
+    setSuppliers,
+    setSpeakers,
+    setAppointments,
+    setPanels,
+    setAgenda,
+  } = useAppStore();
 
   useEffect(() => {
-    async function loadEvent() {
+    let unsubDelegates;
+    let unsubSuppliers;
+    let unsubSpeakers;
+    let unsubAppointments;
+    let unsubPanels;
+    let unsubAgenda;
+
+    async function loadApp() {
       try {
         const event = await getActiveEvent();
+
         if (event) {
           setActiveEvent(event);
+
+          unsubDelegates = listenToDelegates(event.id, setDelegates);
+          unsubSuppliers = listenToSuppliers(event.id, setSuppliers);
+          unsubSpeakers = listenToSpeakers(event.id, setSpeakers);
+          unsubAppointments = listenToAppointments(event.id, setAppointments);
+          unsubPanels = listenToPanels(event.id, setPanels);
+          unsubAgenda = listenToAgenda(event.id, setAgenda);
         }
-        router.replace("/(main)/home")
-      } catch (error) {
-        router.replace("/(main)/home")
+
+        router.replace("/(main)/home");
+      } catch (e) {
+        console.error("App load error:", e);
+        router.replace("/(main)/home");
       }
     }
 
-    loadEvent();
-  }, [router, setActiveEvent]);
+    loadApp();
+
+    return () => {
+      if (unsubDelegates) unsubDelegates();
+      if (unsubSuppliers) unsubSuppliers();
+      if (unsubSpeakers) unsubSpeakers();
+      if (unsubAppointments) unsubAppointments();
+      if (unsubPanels) unsubPanels();
+      if (unsubAgenda) unsubAgenda();
+    };
+  }, []);
 
   return (
     <SafeAreaView style={styles.container}>

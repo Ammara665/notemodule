@@ -18,6 +18,7 @@ import {
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 import AppointmentModal from "../../src/components/AppointmentModal";
+import AppHeader from "../../src/components/AppHeader";
 
 const MEETING_SLOTS = [
   { slotNumber: 1, slotTime: "10:20 - 10:40" },
@@ -35,6 +36,7 @@ export default function ScheduleScreen() {
   const appointments = useAppStore((state) => state.appointments);
   const setAppointments = useAppStore((state) => state.setAppointments);
   const isAdminSchedule = useAppStore((state) => state.isAdminSchedule);
+  const requestAdminToggle = useAppStore((state) => state.requestAdminToggle);
   const [loading, setLoading] = useState(true);
   const [appointmentModalVisible, setAppointmentModalVisible] = useState(false);
 
@@ -78,16 +80,32 @@ export default function ScheduleScreen() {
     );
   }
 
+  function renderHeader() {
+    return (
+      <AppHeader
+        showBack={false}
+        showEdit
+        isAdminActive={isAdminSchedule}
+        onEditPress={() => requestAdminToggle("schedule")}
+      />
+    );
+  }
+
   if (loading) {
     return (
-      <SafeAreaView style={styles.centered}>
-        <ActivityIndicator size="large" color={colors.gold} />
+      <SafeAreaView style={styles.safe} edges={[]}>
+        {renderHeader()}
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={colors.gold} />
+        </View>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.safe} edges={[]}>
+      {renderHeader()}
+      <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {activeEvent ? (
           <View style={styles.eventHeader}>
@@ -178,14 +196,25 @@ export default function ScheduleScreen() {
         visible={appointmentModalVisible}
         onClose={() => setAppointmentModalVisible(false)}
       />
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    // backgroundColor: colors.navy,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  centered: {
+    flex: 1,
+    backgroundColor: colors.background,
+    alignItems: "center",
+    justifyContent: "center",
   },
   fab: {
     position: "absolute",
@@ -202,12 +231,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 6,
     elevation: 8,
-  },
-  centered: {
-    flex: 1,
-    backgroundColor: colors.background,
-    alignItems: "center",
-    justifyContent: "center",
   },
   scrollContent: {
     paddingHorizontal: 16,

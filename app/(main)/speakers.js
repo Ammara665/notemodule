@@ -110,7 +110,8 @@ export default function SpeakersScreen() {
   function renderHeader() {
     return (
       <AppHeader
-        showBack={false}
+        showBack
+        onBackPress={() => router.replace("/(main)/home")}
         showEdit
         isAdminActive={isAdminSpeakers}
         onEditPress={() => requestAdminToggle("speakers")}
@@ -165,12 +166,15 @@ export default function SpeakersScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={[]}>
         {renderHeader()}
-        <View style={styles.centered}>
-          <Ionicons name="mic-outline" size={48} color={colors.border} />
-          <Text style={styles.emptyTitle}>No speakers added yet</Text>
-          {isAdminSpeakers ? (
-            <Text style={styles.emptyHint}>Tap + to add a speaker</Text>
-          ) : null}
+        <View style={styles.container}>
+          {renderSearchBar()}
+          <View style={styles.centered}>
+            <Ionicons name="mic-outline" size={48} color={colors.border} />
+            <Text style={styles.emptyTitle}>No speakers added yet</Text>
+            {isAdminSpeakers ? (
+              <Text style={styles.emptyHint}>Tap + to add a speaker</Text>
+            ) : null}
+          </View>
           {isAdminSpeakers ? (
             <TouchableOpacity
               style={styles.fab}
@@ -183,15 +187,15 @@ export default function SpeakersScreen() {
               <Ionicons name="add" size={28} color={colors.surface} />
             </TouchableOpacity>
           ) : null}
+          <SpeakerModal
+            visible={speakerModalVisible}
+            onClose={() => {
+              setSpeakerModalVisible(false);
+              setSelectedSpeaker(null);
+            }}
+            speaker={selectedSpeaker}
+          />
         </View>
-        <SpeakerModal
-          visible={speakerModalVisible}
-          onClose={() => {
-            setSpeakerModalVisible(false);
-            setSelectedSpeaker(null);
-          }}
-          speaker={selectedSpeaker}
-        />
       </SafeAreaView>
     );
   }
@@ -361,16 +365,15 @@ const styles = StyleSheet.create({
   },
   searchWrap: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    paddingTop: 16,
+    paddingBottom: 10,
+    backgroundColor: colors.background,
   },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.background,
-    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 12,

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -12,109 +12,298 @@ import {
   Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { createAppointment } from "../firebase/firestoreService";
+import {
+  createAppointment,
+  updateAppointment,
+  assignDentalGroupSlot,
+  clearDentalGroupSlot,
+  deleteAppointment,
+} from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { MEETING_SLOTS } from "../constants/meetingSlots";
 
-function getMeetingBadge(totalMeetings) {
-  if (totalMeetings === 0) {
-    return {
-      label: "Available",
-      bg: colors.border,
-      text: colors.textMuted,
-    };
-  }
-  if (totalMeetings >= 1 && totalMeetings <= 4) {
-    return {
-      label: totalMeetings + " Meetings",
-      bg: "#713f12",
-      text: colors.gold,
-    };
-  }
-  if (totalMeetings >= 5 && totalMeetings <= 7) {
-    return {
-      label: totalMeetings + " Meetings",
-      bg: "#7c2d12",
-      text: "#fb923c",
-    };
-  }
-  return {
-    label: "Full",
-    bg: "#7f1d1d",
-    text: colors.danger,
-  };
-}
-
-export default function AppointmentModal({ visible, onClose }) {
+export default function AppointmentModal({
+  visible,
+  onClose,
+  appointment = null,
+}) {
   const activeEvent = useAppStore((state) => state.activeEvent);
   const delegates = useAppStore((state) => state.delegates);
   const speakers = useAppStore((state) => state.speakers);
   const suppliers = useAppStore((state) => state.suppliers);
+  const dentalGroups = useAppStore((state) => state.dentalGroups);
   const appointments = useAppStore((state) => state.appointments);
 
   const [step, setStep] = useState(1);
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   const [selectedSlot, setSelectedSlot] = useState(null);
-  const [selectedDelegate, setSelectedDelegate] = useState(null);
+  const [selectedParty, setSelectedParty] = useState(null);
   const [loading, setLoading] = useState(false);
 
+  const isEditing = appointment !== null;
+
   useEffect(() => {
-    if (visible === false) {
+    if (!visible) {
       setStep(1);
       setSelectedSupplier(null);
       setSelectedSlot(null);
-      setSelectedDelegate(null);
+      setSelectedParty(null);
       setLoading(false);
-    }
-  }, [visible]);
-
-  const availableSlots = selectedSupplier
-    ? (selectedSupplier.slots || []).filter((slot) => slot.delegateId === null)
-    : [];
-
-  const combinedList = [
-    ...delegates.map((d) => ({ ...d, personType: "delegate" })),
-    ...speakers.map((s) => ({ ...s, personType: "speaker" })),
-  ];
-
-  const availablePeople = selectedSlot
-    ? combinedList.filter(
-        (person) =>
-          !appointments.some(
-            (appointment) =>
-              appointment.personId === person.id &&
-              appointment.slotNumber === selectedSlot.slotNumber
-          ) &&
-          !appointments.some(
-            (appointment) =>
-              appointment.delegateId === person.id &&
-              appointment.slotNumber === selectedSlot.slotNumber
-          )
-      )
-    : [];
-
-  async function handleSave() {
-    if (!selectedSupplier || !selectedSlot || !selectedDelegate) {
-      Alert.alert("Error", "Please complete all steps");
       return;
     }
 
+    if (appointment) {
+      const foundSupplier = suppliers.find(
+        (s) => s.id === appointment.supplierId
+      );
+      const supplier =
+        foundSupplier ||
+        (appointment.supplierId
+          ? {
+              id: appointment.supplierId,
+              name: appointment.supplierName || "Unknown partner",
+              slots: MEETING_SLOTS.map((s) => ({
+                ...s,
+                delegateId:
+                  s.slotNumber === appointment.slotNumber
+                    ? appointment.personId || appointment.delegateId
+                    : null,
+                delegateName:
+                  s.slotNumber === appointment.slotNumber
+                    ? appointment.personName || appointment.delegateName
+                    : null,
+              })),
+            }
+          : null);
+
+      const slotNumber = appointment.slotNumber;
+      const slotFromSupplier = (supplier?.slots || []).find(
+        (s) => s.slotNumber === slotNumber
+      );
+      const slot =
+        slotFromSupplier ||
+        MEETING_SLOTS.find((s) => s.slotNumber === slotNumber) ||
+        null;
+
+      let party = null;
+      if (appointment.dentalGroupId) {
+        const group = dentalGroups.find(
+          (g) => g.id === appointment.dentalGroupId
+        );
+        const members = delegates.filter(
+          (d) =>
+            d.dentalGroupId === appointment.dentalGroupId ||
+            (group?.memberIds || []).includes(d.id)
+        );
+        party = {
+          itemType: "dentalGroup",
+          id: appointment.dentalGroupId,
+          name:
+            appointment.dentalGroupName ||
+            group?.name ||
+            appointment.personOrganisation ||
+            "Dental Group",
+          logo: group?.logo || "",
+          location: group?.location || "",
+          members,
+        };
+      } else if (appointment.personType === "speaker") {
+        const personId = appointment.personId || appointment.delegateId;
+        const found = speakers.find((s) => s.id === personId);
+        party = {
+          itemType: "speaker",
+          personType: "speaker",
+          id: personId,
+          name: found?.name || appointment.personName || "Speaker",
+          photo: found?.photo || "",
+          jobTitle: found?.jobTitle || "",
+          organisation: found?.organisation || "",
+          totalMeetings: found?.totalMeetings ?? 0,
+        };
+      }
+
+      setSelectedSupplier(supplier);
+      setSelectedSlot(slot);
+      setSelectedParty(party);
+      setStep(supplier && slot && party ? 3 : 1);
+      setLoading(false);
+    } else {
+      setStep(1);
+      setSelectedSupplier(null);
+      setSelectedSlot(null);
+      setSelectedParty(null);
+      setLoading(false);
+    }
+    // Do not depend on suppliers/delegates/etc — live updates were resetting the wizard
+    // after save and keeping the modal stuck open on step 1.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, appointment?.id]);
+
+  const supplierSlots =
+    selectedSupplier?.slots?.length > 0
+      ? selectedSupplier.slots
+      : MEETING_SLOTS.map((s) => ({
+          ...s,
+          delegateId: null,
+          delegateName: null,
+        }));
+
+  const availableSlots = selectedSupplier
+    ? supplierSlots.filter(
+        (slot) =>
+          slot.delegateId === null ||
+          (isEditing &&
+            appointment &&
+            selectedSupplier.id === appointment.supplierId &&
+            slot.slotNumber === appointment.slotNumber)
+      )
+    : [];
+
+  const availableParties = useMemo(() => {
+    if (!selectedSlot) return [];
+
+    const groups = dentalGroups
+      .map((group) => {
+        const members = delegates.filter(
+          (d) =>
+            d.dentalGroupId === group.id ||
+            (group.memberIds || []).includes(d.id)
+        );
+        return {
+          itemType: "dentalGroup",
+          id: group.id,
+          name: group.name,
+          logo: group.logo || "",
+          location: group.location || "",
+          members,
+        };
+      })
+      .filter((group) => {
+        if (!group.members.length) return false;
+        const busy = appointments.some((a) => {
+          // Ignore the meeting currently being edited
+          if (
+            isEditing &&
+            appointment?.dentalGroupId &&
+            a.dentalGroupId === appointment.dentalGroupId &&
+            a.slotNumber === appointment.slotNumber
+          ) {
+            return false;
+          }
+          return (
+            a.dentalGroupId === group.id &&
+            a.slotNumber === selectedSlot.slotNumber
+          );
+        });
+        return !busy;
+      });
+
+    const freeSpeakers = speakers
+      .filter((person) => {
+        const busy = appointments.some((a) => {
+          if (isEditing && appointment && a.id === appointment.id) {
+            return false;
+          }
+          const aPersonId = a.personId || a.delegateId;
+          return (
+            aPersonId === person.id &&
+            a.slotNumber === selectedSlot.slotNumber
+          );
+        });
+        return !busy;
+      })
+      .map((s) => ({
+        ...s,
+        itemType: "speaker",
+        personType: "speaker",
+      }));
+
+    return [...groups, ...freeSpeakers];
+  }, [
+    selectedSlot,
+    dentalGroups,
+    delegates,
+    speakers,
+    appointments,
+    isEditing,
+    appointment,
+  ]);
+
+  const partiesForList =
+    selectedParty &&
+    !availableParties.some(
+      (p) => p.id === selectedParty.id && p.itemType === selectedParty.itemType
+    )
+      ? [selectedParty, ...availableParties]
+      : availableParties;
+
+  async function saveMeeting(party) {
+    const supplier = selectedSupplier;
+    const slot = selectedSlot;
+    if (!supplier || !slot || !party || loading) {
+      return;
+    }
+
+    setSelectedParty(party);
     setLoading(true);
     try {
-      await createAppointment({
-        personId: selectedDelegate.id,
-        personName: selectedDelegate.name,
-        personType: selectedDelegate.personType,
-        personOrganisation: selectedDelegate.organisation || "",
-        delegateId: selectedDelegate.id,
-        delegateName: selectedDelegate.name,
-        supplierId: selectedSupplier.id,
-        supplierName: selectedSupplier.name,
-        eventId: activeEvent.id,
-        slotNumber: selectedSlot.slotNumber,
-        slotTime: selectedSlot.slotTime,
-      });
+      // Clear previous booking when editing, then create the new one
+      if (isEditing && appointment) {
+        if (appointment.dentalGroupId) {
+          await clearDentalGroupSlot({
+            dentalGroupId: appointment.dentalGroupId,
+            slotNumber: appointment.slotNumber,
+            appointments,
+          });
+        } else if (party.itemType === "dentalGroup") {
+          await deleteAppointment(appointment);
+        }
+      }
+
+      if (party.itemType === "dentalGroup") {
+        await assignDentalGroupSlot({
+          eventId: activeEvent.id,
+          dentalGroupId: party.id,
+          dentalGroupName: party.name,
+          members: party.members,
+          slotNumber: slot.slotNumber,
+          slotTime: slot.slotTime,
+          isBreak: false,
+          supplierId: supplier.id,
+          supplierName: supplier.name,
+        });
+      } else if (isEditing && appointment && !appointment.dentalGroupId) {
+        await updateAppointment(appointment, {
+          personId: party.id,
+          personName: party.name,
+          personType: "speaker",
+          personOrganisation: party.organisation || "",
+          delegateId: party.id,
+          delegateName: party.name,
+          supplierId: supplier.id,
+          supplierName: supplier.name,
+          eventId: activeEvent.id,
+          slotNumber: slot.slotNumber,
+          slotTime: slot.slotTime,
+        });
+      } else {
+        await createAppointment({
+          personId: party.id,
+          personName: party.name,
+          personType: "speaker",
+          personOrganisation: party.organisation || "",
+          delegateId: party.id,
+          delegateName: party.name,
+          supplierId: supplier.id,
+          supplierName: supplier.name,
+          eventId: activeEvent.id,
+          slotNumber: slot.slotNumber,
+          slotTime: slot.slotTime,
+        });
+      }
+
       setLoading(false);
       onClose();
     } catch (e) {
@@ -133,9 +322,17 @@ export default function AppointmentModal({ visible, onClose }) {
   }
 
   function getStepTitle() {
-    if (step === 1) return "Select Supplier";
-    if (step === 2) return "Select Time Slot";
-    return "Select Delegate or Speaker";
+    if (step === 1) return isEditing ? "Edit Partner" : "Select Partner";
+    if (step === 2) return isEditing ? "Edit Time Slot" : "Select Time Slot";
+    return isEditing
+      ? "Edit Dental Group or Speaker"
+      : "Select Dental Group or Speaker";
+  }
+
+  function isPartySelected(item) {
+    return (
+      selectedParty?.id === item.id && selectedParty?.itemType === item.itemType
+    );
   }
 
   function renderStep1() {
@@ -159,7 +356,7 @@ export default function AppointmentModal({ visible, onClose }) {
               onPress={() => {
                 setSelectedSupplier(supplier);
                 setSelectedSlot(null);
-                setSelectedDelegate(null);
+                setSelectedParty(null);
                 setStep(2);
               }}
               activeOpacity={0.8}
@@ -193,10 +390,10 @@ export default function AppointmentModal({ visible, onClose }) {
         <View style={styles.emptyState}>
           <Ionicons name="calendar-outline" size={40} color={colors.border} />
           <Text style={styles.emptyTitle}>
-            All slots are filled for this supplier
+            All slots are filled for this partner
           </Text>
           <TouchableOpacity onPress={() => setStep(1)} activeOpacity={0.7}>
-            <Text style={styles.linkButton}>Choose Different Supplier</Text>
+            <Text style={styles.linkButton}>Choose Different Partner</Text>
           </TouchableOpacity>
         </View>
       );
@@ -218,7 +415,7 @@ export default function AppointmentModal({ visible, onClose }) {
               ]}
               onPress={() => {
                 setSelectedSlot(slot);
-                setSelectedDelegate(null);
+                setSelectedParty(null);
                 setStep(3);
               }}
               activeOpacity={0.8}
@@ -245,14 +442,14 @@ export default function AppointmentModal({ visible, onClose }) {
           <Text style={styles.summarySlot}>{selectedSlot?.slotTime}</Text>
         </View>
 
-        {availablePeople.length === 0 ? (
+        {partiesForList.length === 0 ? (
           <View style={styles.emptyState}>
             <Ionicons name="people-outline" size={40} color={colors.border} />
             <Text style={styles.emptyTitle}>
-              No delegates or speakers available for this slot
+              No dental groups or speakers available for this slot
             </Text>
             <Text style={styles.emptySubtitle}>
-              All delegates are busy at this time
+              All dental groups are busy at this time
             </Text>
             <TouchableOpacity onPress={() => setStep(2)} activeOpacity={0.7}>
               <Text style={styles.linkButton}>Choose Different Slot</Text>
@@ -261,97 +458,104 @@ export default function AppointmentModal({ visible, onClose }) {
         ) : (
           <>
             <FlatList
-              data={availablePeople}
-              keyExtractor={(item) => item.personType + "-" + item.id}
+              data={partiesForList}
+              keyExtractor={(item) => item.itemType + "-" + item.id}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ paddingBottom: 12 }}
-              renderItem={({ item: person }) => {
-                const selected = selectedDelegate?.id === person.id;
-                const badge = getMeetingBadge(person.totalMeetings ?? 0);
+              renderItem={({ item }) => {
+                const selected = isPartySelected(item);
+                const isGroup = item.itemType === "dentalGroup";
+                const imageUri = item.logo || item.photo;
 
                 return (
                   <TouchableOpacity
                     style={[
                       styles.listCard,
+                      styles.listCardColumn,
                       selected
                         ? styles.listCardSelected
                         : styles.listCardDefault,
                     ]}
-                    onPress={() => setSelectedDelegate(person)}
+                    onPress={() => saveMeeting(item)}
                     activeOpacity={0.8}
+                    disabled={loading}
                   >
-                    {person.photo ? (
-                      <Image
-                        source={{ uri: person.photo }}
-                        style={styles.avatar}
-                      />
-                    ) : (
-                      <View style={styles.avatarFallback}>
-                        <Text style={styles.avatarLetter}>
-                          {(person.name || "?").charAt(0).toUpperCase()}
-                        </Text>
+                    <View style={styles.listCardTop}>
+                      {imageUri ? (
+                        <Image
+                          source={{ uri: imageUri }}
+                          style={isGroup ? styles.logo : styles.avatar}
+                        />
+                      ) : (
+                        <View
+                          style={
+                            isGroup ? styles.logoFallback : styles.avatarFallback
+                          }
+                        >
+                          <Text
+                            style={
+                              isGroup ? styles.logoLetter : styles.avatarLetter
+                            }
+                          >
+                            {(item.name || "?").charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                      )}
+                      <View style={styles.cardInfo}>
+                        <Text style={styles.cardName}>{item.name}</Text>
+                        {isGroup && item.location ? (
+                          <Text style={styles.organisation}>
+                            {item.location}
+                          </Text>
+                        ) : null}
+                        {!isGroup && item.jobTitle ? (
+                          <Text style={styles.jobTitle}>{item.jobTitle}</Text>
+                        ) : null}
+                        {!isGroup && item.organisation ? (
+                          <Text style={styles.organisation}>
+                            {item.organisation}
+                          </Text>
+                        ) : null}
                       </View>
-                    )}
-                    <View style={styles.cardInfo}>
-                      <Text style={styles.cardName}>{person.name}</Text>
-                      {person.jobTitle ? (
-                        <Text style={styles.jobTitle}>{person.jobTitle}</Text>
-                      ) : null}
-                      {person.organisation ? (
-                        <Text style={styles.organisation}>
-                          {person.organisation}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <View style={styles.rightCol}>
                       <View
                         style={
-                          person.personType === "speaker"
-                            ? styles.typeTagSpeaker
-                            : styles.typeTagDelegate
+                          isGroup ? styles.typeTagGroup : styles.typeTagSpeaker
                         }
                       >
                         <Text
                           style={
-                            person.personType === "speaker"
-                              ? styles.typeTagSpeakerText
-                              : styles.typeTagDelegateText
+                            isGroup
+                              ? styles.typeTagGroupText
+                              : styles.typeTagSpeakerText
                           }
                         >
-                          {person.personType === "speaker"
-                            ? "Speaker"
-                            : "Delegate"}
-                        </Text>
-                      </View>
-                      <View
-                        style={[styles.badge, { backgroundColor: badge.bg }]}
-                      >
-                        <Text style={[styles.badgeText, { color: badge.text }]}>
-                          {badge.label}
+                          {isGroup ? "Dental Group" : "Speaker"}
                         </Text>
                       </View>
                     </View>
+
+                    {isGroup ? (
+                      <View style={styles.nestedBlock}>
+                        <Text style={styles.nestedLabel}>
+                          {"Delegates (" + (item.members?.length || 0) + ")"}
+                        </Text>
+                        {(item.members || []).map((member) => (
+                          <Text key={member.id} style={styles.nestedName}>
+                            {"· " + (member.name || "Delegate")}
+                          </Text>
+                        ))}
+                      </View>
+                    ) : null}
                   </TouchableOpacity>
                 );
               }}
             />
 
-            {selectedDelegate ? (
-              <TouchableOpacity
-                style={[
-                  styles.confirmButton,
-                  loading && styles.confirmButtonDisabled,
-                ]}
-                onPress={handleSave}
-                activeOpacity={0.85}
-                disabled={loading}
-              >
-                {loading ? (
-                  <ActivityIndicator size="small" color={colors.surface} />
-                ) : (
-                  <Text style={styles.confirmButtonText}>Confirm Meeting</Text>
-                )}
-              </TouchableOpacity>
+            {loading ? (
+              <View style={styles.savingRow}>
+                <ActivityIndicator size="small" color={colors.gold} />
+                <Text style={styles.savingText}>Saving meeting...</Text>
+              </View>
             ) : null}
           </>
         )}
@@ -462,7 +666,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
   },
   title: {
-    fontSize: typography.xl,
+    fontSize: typography.lg,
     fontWeight: typography.bold,
     color: colors.primary,
     textAlign: "center",
@@ -487,6 +691,16 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     marginBottom: 8,
+  },
+  listCardColumn: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 0,
+  },
+  listCardTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
   listCardSelected: {
     borderColor: colors.gold,
@@ -559,17 +773,31 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginTop: 2,
   },
-  rightCol: {
-    alignItems: "flex-end",
-    gap: 6,
+  nestedBlock: {
+    marginTop: 10,
+    marginLeft: 64,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.gold,
   },
-  typeTagDelegate: {
+  nestedLabel: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.textMuted,
+    marginBottom: 2,
+  },
+  nestedName: {
+    fontSize: typography.sm,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  typeTagGroup: {
     backgroundColor: "#eff6ff",
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 10,
   },
-  typeTagDelegateText: {
+  typeTagGroupText: {
     fontSize: typography.xs,
     fontWeight: typography.bold,
     color: "#3b82f6",
@@ -584,15 +812,6 @@ const styles = StyleSheet.create({
     fontSize: typography.xs,
     fontWeight: typography.bold,
     color: colors.gold,
-  },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 20,
-  },
-  badgeText: {
-    fontSize: typography.xs,
-    fontWeight: typography.bold,
   },
   slotCard: {
     flexDirection: "row",
@@ -659,19 +878,17 @@ const styles = StyleSheet.create({
     color: colors.gold,
     marginTop: 2,
   },
-  confirmButton: {
-    backgroundColor: colors.gold,
-    borderRadius: 14,
-    paddingVertical: 16,
+  savingRow: {
+    flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
     marginTop: 12,
+    paddingVertical: 12,
   },
-  confirmButtonDisabled: {
-    backgroundColor: colors.border,
-  },
-  confirmButtonText: {
-    color: colors.surface,
-    fontWeight: typography.bold,
-    fontSize: typography.md,
+  savingText: {
+    fontSize: typography.sm,
+    color: colors.textMuted,
+    fontWeight: typography.semibold,
   },
 });

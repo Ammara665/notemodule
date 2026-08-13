@@ -96,7 +96,7 @@ export default function SpeakerDetailScreen() {
       <View style={styles.root}>
         <AppHeader
           showBack={true}
-          onBackPress={() => router.back()}
+          onBackPress={() => router.replace("/(main)/speakers")}
           showEdit={false}
         />
         <View style={styles.centered}>
@@ -112,7 +112,7 @@ export default function SpeakerDetailScreen() {
     <View style={styles.root}>
       <AppHeader
         showBack={true}
-        onBackPress={() => router.back()}
+        onBackPress={() => router.replace("/(main)/speakers")}
         showEdit={true}
         isAdminActive={isAdminSpeakers}
         onEditPress={handleEditPress}

@@ -112,7 +112,8 @@ export default function SuppliersScreen() {
   function renderHeader() {
     return (
       <AppHeader
-        showBack={false}
+        showBack
+        onBackPress={() => router.replace("/(main)/home")}
         showEdit
         isAdminActive={isAdminSuppliers}
         onEditPress={() => requestAdminToggle("suppliers")}
@@ -167,12 +168,15 @@ export default function SuppliersScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={[]}>
         {renderHeader()}
-        <View style={styles.centered}>
-          <Ionicons name="business-outline" size={48} color={colors.border} />
-          <Text style={styles.emptyTitle}>No suppliers added yet</Text>
-          {isAdminSuppliers ? (
-            <Text style={styles.emptyHint}>Tap + to add a supplier</Text>
-          ) : null}
+        <View style={styles.container}>
+          {renderSearchBar()}
+          <View style={styles.centered}>
+            <Ionicons name="business-outline" size={48} color={colors.border} />
+            <Text style={styles.emptyTitle}>No suppliers added yet</Text>
+            {isAdminSuppliers ? (
+              <Text style={styles.emptyHint}>Tap + to add a supplier</Text>
+            ) : null}
+          </View>
           {isAdminSuppliers ? (
             <TouchableOpacity
               style={styles.fab}
@@ -185,15 +189,15 @@ export default function SuppliersScreen() {
               <Ionicons name="add" size={28} color={colors.surface} />
             </TouchableOpacity>
           ) : null}
+          <SupplierModal
+            visible={supplierModalVisible}
+            onClose={() => {
+              setSupplierModalVisible(false);
+              setSelectedSupplier(null);
+            }}
+            supplier={selectedSupplier}
+          />
         </View>
-        <SupplierModal
-          visible={supplierModalVisible}
-          onClose={() => {
-            setSupplierModalVisible(false);
-            setSelectedSupplier(null);
-          }}
-          supplier={selectedSupplier}
-        />
       </SafeAreaView>
     );
   }
@@ -365,16 +369,15 @@ const styles = StyleSheet.create({
   },
   searchWrap: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    paddingTop: 16,
+    paddingBottom: 10,
+    backgroundColor: colors.background,
   },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.background,
-    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 12,

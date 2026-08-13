@@ -18,9 +18,11 @@ const useAppStore = create((set, get) => ({
   speakers: [],
   setSpeakers: (speakers) => set({ speakers }),
 
-  // Panels
+  // Panels (legacy) + Dental Groups
   panels: [],
   setPanels: (panels) => set({ panels }),
+  dentalGroups: [],
+  setDentalGroups: (dentalGroups) => set({ dentalGroups }),
 
   // Agenda
   agenda: [],
@@ -76,6 +78,10 @@ const useAppStore = create((set, get) => ({
       set({ isAdminSpeakers: false });
       return;
     }
+    if ((tabName === "panel" || tabName === "dentalGroups") && state.isAdminPanel) {
+      set({ isAdminPanel: false });
+      return;
+    }
     set({ pinModalVisible: true, activePinTab: tabName });
   },
 
@@ -84,6 +90,7 @@ const useAppStore = create((set, get) => ({
     if (tabName === "suppliers") set({ isAdminSuppliers: true });
     if (tabName === "schedule") set({ isAdminSchedule: true });
     if (tabName === "speakers") set({ isAdminSpeakers: true });
+    if (tabName === "panel" || tabName === "dentalGroups") set({ isAdminPanel: true });
   },
 
   // Clear everything on event change
@@ -93,6 +100,7 @@ const useAppStore = create((set, get) => ({
     suppliers: [],
     speakers: [],
     panels: [],
+    dentalGroups: [],
     agenda: [],
     appointments: [],
     isAdminDelegates: false,

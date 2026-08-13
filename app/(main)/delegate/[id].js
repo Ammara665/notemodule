@@ -16,7 +16,10 @@ import { colors } from "../../../src/constants/colors";
 import { typography } from "../../../src/constants/typography";
 import QuickAssignModal from "../../../src/components/QuickAssignModal";
 import AppHeader from "../../../src/components/AppHeader";
-import { deleteAppointment } from "../../../src/firebase/firestoreService";
+import {
+  deleteAppointment,
+  clearDentalGroupSlot,
+} from "../../../src/firebase/firestoreService";
 
 const MEETING_SLOTS = [
   { slotNumber: 1, slotTime: "10:20 - 10:40" },
@@ -42,13 +45,20 @@ export default function DelegateDetailScreen() {
   const delegateAppointments = appointments.filter((a) => a.delegateId === id);
 
   function handleDeleteAppointment(appointment) {
+    const isGroupSlot = !!appointment.dentalGroupId;
     Alert.alert(
-      "Remove Meeting",
-      "Remove meeting with " +
-        appointment.supplierName +
-        " at " +
-        appointment.slotTime +
-        "?",
+      appointment.isBreak ? "Remove Break" : "Remove Meeting",
+      isGroupSlot
+        ? appointment.isBreak
+          ? "This break is shared by the dental group. Clear it for all delegates?"
+          : "This meeting is shared by the dental group. Remove it for all delegates?"
+        : appointment.isBreak
+          ? "Clear this break at " + appointment.slotTime + "?"
+          : "Remove meeting with " +
+            appointment.supplierName +
+            " at " +
+            appointment.slotTime +
+            "?",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -56,14 +66,23 @@ export default function DelegateDetailScreen() {
           style: "destructive",
           onPress: async () => {
             try {
-              await deleteAppointment({
-                id: appointment.id,
-                delegateId: appointment.personId || appointment.delegateId,
-                supplierId: appointment.supplierId,
-                slotNumber: appointment.slotNumber,
-                personType: appointment.personType || "delegate",
-                personId: appointment.personId || appointment.delegateId,
-              });
+              if (isGroupSlot) {
+                await clearDentalGroupSlot({
+                  dentalGroupId: appointment.dentalGroupId,
+                  slotNumber: appointment.slotNumber,
+                  appointments,
+                });
+              } else {
+                await deleteAppointment({
+                  id: appointment.id,
+                  delegateId: appointment.personId || appointment.delegateId,
+                  supplierId: appointment.supplierId,
+                  slotNumber: appointment.slotNumber,
+                  personType: appointment.personType || "delegate",
+                  personId: appointment.personId || appointment.delegateId,
+                  isBreak: !!appointment.isBreak,
+                });
+              }
             } catch (e) {
               Alert.alert("Error", e.message);
             }
@@ -76,7 +95,11 @@ export default function DelegateDetailScreen() {
   if (!delegate) {
     return (
       <SafeAreaView style={styles.safe} edges={[]}>
-        <AppHeader showBack onBackPress={() => router.back()} showEdit={false} />
+        <AppHeader
+          showBack
+          onBackPress={() => router.replace("/(main)/delegates")}
+          showEdit={false}
+        />
         <View style={styles.centered}>
           <Text style={styles.notFound}>Delegate not found</Text>
         </View>
@@ -88,7 +111,11 @@ export default function DelegateDetailScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
-      <AppHeader showBack onBackPress={() => router.back()} showEdit={false} />
+      <AppHeader
+        showBack
+        onBackPress={() => router.replace("/(main)/delegates")}
+        showEdit={false}
+      />
       <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.profileSection}>
@@ -155,18 +182,35 @@ export default function DelegateDetailScreen() {
                 {appointment ? (
                   isAdminDelegates ? (
                     <TouchableOpacity
-                      style={[styles.slotCard, styles.slotCardFilled]}
+                      style={[
+                        styles.slotCard,
+                        styles.slotCardFilled,
+                        appointment.isBreak && styles.slotCardBreak,
+                      ]}
                       activeOpacity={0.7}
                       onPress={() => handleDeleteAppointment(appointment)}
                     >
                       <View style={styles.slotCardRow}>
-                        <View style={styles.dotGold} />
+                        <View
+                          style={
+                            appointment.isBreak
+                              ? styles.dotMuted
+                              : styles.dotGold
+                          }
+                        />
                         <Text style={styles.slotName}>
-                          {appointment.supplierName}
+                          {appointment.isBreak
+                            ? "Break"
+                            : appointment.supplierName}
                         </Text>
                       </View>
-                      <Text style={styles.slotSubtext}>Confirmed meeting</Text>
-                      {appointment.personType === "speaker" ? (
+                      <Text style={styles.slotSubtext}>
+                        {appointment.isBreak
+                          ? "On break"
+                          : "Confirmed meeting"}
+                      </Text>
+                      {!appointment.isBreak &&
+                      appointment.personType === "speaker" ? (
                         <View style={styles.speakerSlotTag}>
                           <Text style={styles.speakerSlotTagText}>
                             Speaker slot
@@ -183,29 +227,49 @@ export default function DelegateDetailScreen() {
                       </View>
                     </TouchableOpacity>
                   ) : (
-                    <View style={[styles.slotCard, styles.slotCardFilled]}>
+                    <View
+                      style={[
+                        styles.slotCard,
+                        styles.slotCardFilled,
+                        appointment.isBreak && styles.slotCardBreak,
+                      ]}
+                    >
                       <View style={styles.slotCardRow}>
-                        <View style={styles.dotGold} />
+                        <View
+                          style={
+                            appointment.isBreak
+                              ? styles.dotMuted
+                              : styles.dotGold
+                          }
+                        />
                         <Text style={styles.slotName}>
-                          {appointment.supplierName}
+                          {appointment.isBreak
+                            ? "Break"
+                            : appointment.supplierName}
                         </Text>
                       </View>
-                      <Text style={styles.slotSubtext}>Confirmed meeting</Text>
-                      {appointment.personType === "speaker" ? (
-                        <View style={styles.speakerSlotTag}>
-                          <Text style={styles.speakerSlotTagText}>
-                            Speaker slot
-                          </Text>
-                        </View>
-                      ) : null}
+                      <Text style={styles.slotSubtext}>
+                        {appointment.isBreak
+                          ? "On break"
+                          : "Confirmed meeting"}
+                      </Text>
                     </View>
                   )
                 ) : (
                   <TouchableOpacity
                     style={[styles.slotCard, styles.slotCardEmpty]}
-                    activeOpacity={isAdminDelegates ? 0.7 : 1}
+                    activeOpacity={
+                      isAdminDelegates && !delegate.dentalGroupId ? 0.7 : 1
+                    }
                     onPress={() => {
                       if (!isAdminDelegates) return;
+                      if (delegate.dentalGroupId) {
+                        Alert.alert(
+                          "Dental Group Slot",
+                          "This delegate belongs to a dental group. Assign meetings from the Dental Group screen so all members get the same slot."
+                        );
+                        return;
+                      }
                       setQuickAssignSlot({
                         slotNumber: slot.slotNumber,
                         slotTime: slot.slotTime,
@@ -218,7 +282,11 @@ export default function DelegateDetailScreen() {
                       <Text style={styles.availableText}>Available</Text>
                     </View>
                     {isAdminDelegates ? (
-                      <Text style={styles.tapHint}>Tap to assign</Text>
+                      <Text style={styles.tapHint}>
+                        {delegate.dentalGroupId
+                          ? "Assign via Dental Group"
+                          : "Tap to assign"}
+                      </Text>
                     ) : null}
                   </TouchableOpacity>
                 )}
@@ -385,6 +453,10 @@ const styles = StyleSheet.create({
   slotCardFilled: {
     borderColor: colors.gold,
     backgroundColor: colors.surface,
+  },
+  slotCardBreak: {
+    borderColor: colors.textMuted,
+    backgroundColor: colors.surfaceWarm,
   },
   slotCardEmpty: {
     borderColor: colors.border,

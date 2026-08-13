@@ -1,46 +1,131 @@
-import { View } from "react-native";
+import { useEffect } from "react";
+import { Text, View } from "react-native";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import PinModal from "../../src/components/PinModal";
 import useAppStore from "../../src/store/useAppStore";
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
+import {
+  listenToDelegates,
+  listenToSuppliers,
+  listenToSpeakers,
+  listenToAppointments,
+  listenToDentalGroups,
+  listenToAgenda,
+} from "../../src/firebase/firestoreService";
+
+function TabLabel({ focused, children }) {
+  return (
+    <Text
+      style={{
+        fontSize: 10,
+        fontWeight: typography.semibold,
+        color: focused ? colors.gold : colors.textMuted,
+        marginTop: -2,
+      }}
+      numberOfLines={1}
+    >
+      {children}
+    </Text>
+  );
+}
 
 export default function MainLayout() {
+  const activeEvent = useAppStore((state) => state.activeEvent);
+  const setDelegates = useAppStore((state) => state.setDelegates);
+  const setSuppliers = useAppStore((state) => state.setSuppliers);
+  const setSpeakers = useAppStore((state) => state.setSpeakers);
+  const setAppointments = useAppStore((state) => state.setAppointments);
+  const setDentalGroups = useAppStore((state) => state.setDentalGroups);
+  const setAgenda = useAppStore((state) => state.setAgenda);
   const pinModalVisible = useAppStore((state) => state.pinModalVisible);
   const activePinTab = useAppStore((state) => state.activePinTab);
   const closePinModal = useAppStore((state) => state.closePinModal);
   const unlockAdminForTab = useAppStore((state) => state.unlockAdminForTab);
+
+  // Keep Firestore listeners alive for the whole main app session.
+  // Splash used to start them then unsubscribe on unmount, which left the store stale.
+  useEffect(() => {
+    if (!activeEvent?.id) return;
+
+    const unsubs = [
+      listenToDelegates(activeEvent.id, setDelegates),
+      listenToSuppliers(activeEvent.id, setSuppliers),
+      listenToSpeakers(activeEvent.id, setSpeakers),
+      listenToAppointments(activeEvent.id, setAppointments),
+      listenToDentalGroups(activeEvent.id, setDentalGroups),
+      listenToAgenda(activeEvent.id, setAgenda),
+    ];
+
+    return () => {
+      unsubs.forEach((unsub) => {
+        if (typeof unsub === "function") unsub();
+      });
+    };
+  }, [
+    activeEvent?.id,
+    setDelegates,
+    setSuppliers,
+    setSpeakers,
+    setAppointments,
+    setDentalGroups,
+    setAgenda,
+  ]);
 
   return (
     <View style={{ flex: 1 }}>
       <Tabs
         screenOptions={{
           headerShown: false,
+          tabBarActiveTintColor: colors.gold,
+          tabBarInactiveTintColor: colors.textMuted,
+          tabBarActiveBackgroundColor: "transparent",
           tabBarStyle: {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
             borderTopWidth: 1,
-            paddingBottom: 8,
-            paddingTop: 6,
-            height: 65,
+            paddingBottom: 6,
+            paddingTop: 4,
+            height: 60,
+            elevation: 0,
+            shadowOpacity: 0,
           },
-          tabBarActiveTintColor: colors.gold,
-          tabBarInactiveTintColor: colors.textMuted,
-          tabBarLabelStyle: {
-            fontSize: typography.xs,
-            fontWeight: typography.semibold,
+          tabBarIconStyle: {
+            marginBottom: -4,
+          },
+          tabBarItemStyle: {
+            paddingHorizontal: 0,
+            marginHorizontal: -4,
+            backgroundColor: "transparent",
           },
         }}
       >
         <Tabs.Screen
           name="home"
           options={{
-            href: null,
+            title: "Home",
+            tabBarLabel: ({ focused, children }) => (
+              <TabLabel focused={focused}>{children}</TabLabel>
+            ),
+            tabBarIcon: ({ focused }) => (
+              <Ionicons
+                name={focused ? "home" : "home-outline"}
+                size={20}
+                color={focused ? colors.gold : colors.textMuted}
+              />
+            ),
           }}
         />
         <Tabs.Screen
           name="speakers"
+          options={{
+            href: null,
+            headerShown: false,
+          }}
+        />
+        <Tabs.Screen
+          name="dental-group/[id]"
           options={{
             href: null,
             headerShown: false,
@@ -86,11 +171,14 @@ export default function MainLayout() {
           name="delegates"
           options={{
             title: "Delegates",
-            tabBarIcon: ({ color, size, focused }) => (
+            tabBarLabel: ({ focused, children }) => (
+              <TabLabel focused={focused}>{children}</TabLabel>
+            ),
+            tabBarIcon: ({ focused }) => (
               <Ionicons
                 name={focused ? "people" : "people-outline"}
-                size={size}
-                color={color}
+                size={20}
+                color={focused ? colors.gold : colors.textMuted}
               />
             ),
           }}
@@ -99,11 +187,14 @@ export default function MainLayout() {
           name="suppliers"
           options={{
             title: "Partner",
-            tabBarIcon: ({ color, size, focused }) => (
+            tabBarLabel: ({ focused, children }) => (
+              <TabLabel focused={focused}>{children}</TabLabel>
+            ),
+            tabBarIcon: ({ focused }) => (
               <Ionicons
                 name={focused ? "business" : "business-outline"}
-                size={size}
-                color={color}
+                size={20}
+                color={focused ? colors.gold : colors.textMuted}
               />
             ),
           }}
@@ -112,16 +203,18 @@ export default function MainLayout() {
           name="schedule"
           options={{
             title: "Meeting Schedule",
-            tabBarIcon: ({ color, size, focused }) => (
+            tabBarLabel: ({ focused, children }) => (
+              <TabLabel focused={focused}>{children}</TabLabel>
+            ),
+            tabBarIcon: ({ focused }) => (
               <Ionicons
                 name={focused ? "calendar" : "calendar-outline"}
-                size={size}
-                color={color}
+                size={20}
+                color={focused ? colors.gold : colors.textMuted}
               />
             ),
           }}
         />
-
       </Tabs>
 
       <PinModal

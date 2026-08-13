@@ -16,23 +16,17 @@ import { colors } from "../../../src/constants/colors";
 import { typography } from "../../../src/constants/typography";
 import QuickAssignModal from "../../../src/components/QuickAssignModal";
 import AppHeader from "../../../src/components/AppHeader";
-import { deleteAppointment } from "../../../src/firebase/firestoreService";
-
-const MEETING_SLOTS = [
-  { slotNumber: 1, slotTime: "10:20 - 10:40" },
-  { slotNumber: 2, slotTime: "10:45 - 11:05" },
-  { slotNumber: 3, slotTime: "11:55 - 12:15" },
-  { slotNumber: 4, slotTime: "12:20 - 12:40" },
-  { slotNumber: 5, slotTime: "14:20 - 14:40" },
-  { slotNumber: 6, slotTime: "14:45 - 15:05" },
-  { slotNumber: 7, slotTime: "15:55 - 16:15" },
-  { slotNumber: 8, slotTime: "16:20 - 16:40" },
-];
+import {
+  deleteAppointment,
+  clearDentalGroupSlot,
+} from "../../../src/firebase/firestoreService";
+import { MEETING_SLOTS } from "../../../src/constants/meetingSlots";
 
 export default function SupplierDetailScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const suppliers = useAppStore((state) => state.suppliers);
+  const dentalGroups = useAppStore((state) => state.dentalGroups);
   const appointments = useAppStore((state) => state.appointments);
   const isAdminSuppliers = useAppStore((state) => state.isAdminSuppliers);
   const [quickAssignVisible, setQuickAssignVisible] = useState(false);
@@ -40,16 +34,61 @@ export default function SupplierDetailScreen() {
 
   const supplier = suppliers.find((s) => s.id === id);
   const supplierAppointments = appointments.filter((a) => a.supplierId === id);
-  const filledSlots = supplierAppointments.length;
 
-  function handleDeleteAppointment(appointment) {
+  function getSlotDisplay(slotNumber) {
+    const slotAppts = supplierAppointments.filter(
+      (a) => a.slotNumber === slotNumber
+    );
+    if (slotAppts.length === 0) return null;
+
+    const groupAppt = slotAppts.find((a) => a.dentalGroupId);
+    if (groupAppt) {
+      const group = dentalGroups.find((g) => g.id === groupAppt.dentalGroupId);
+      return {
+        kind: "dentalGroup",
+        sample: groupAppt,
+        title:
+          groupAppt.dentalGroupName ||
+          group?.name ||
+          groupAppt.personOrganisation ||
+          "Dental Group",
+        subtitle:
+          slotAppts.length +
+          " delegate" +
+          (slotAppts.length === 1 ? "" : "s"),
+        tag: "Dental Group",
+      };
+    }
+
+    const appointment = slotAppts[0];
+    return {
+      kind: appointment.personType === "speaker" ? "speaker" : "other",
+      sample: appointment,
+      title: appointment.personName || appointment.delegateName || "—",
+      subtitle: appointment.personOrganisation || "",
+      tag: appointment.personType === "speaker" ? "Speaker" : null,
+    };
+  }
+
+  const filledSlots = MEETING_SLOTS.filter(
+    (slot) => getSlotDisplay(slot.slotNumber) !== null
+  ).length;
+
+  function handleDeleteSlot(display) {
+    const appointment = display.sample;
     Alert.alert(
       "Remove Meeting",
-      "Remove meeting with " +
-        (appointment.personName || appointment.delegateName) +
-        " at " +
-        appointment.slotTime +
-        "?",
+      display.kind === "dentalGroup"
+        ? "Remove meeting with " +
+            display.title +
+            " (all nested delegates) at " +
+            appointment.slotTime +
+            "?"
+        : "Remove meeting with " +
+            display.title +
+            " at " +
+            appointment.slotTime +
+            "?",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -57,14 +96,22 @@ export default function SupplierDetailScreen() {
           style: "destructive",
           onPress: async () => {
             try {
-              await deleteAppointment({
-                id: appointment.id,
-                delegateId: appointment.personId || appointment.delegateId,
-                supplierId: appointment.supplierId,
-                slotNumber: appointment.slotNumber,
-                personType: appointment.personType || "delegate",
-                personId: appointment.personId || appointment.delegateId,
-              });
+              if (display.kind === "dentalGroup" && appointment.dentalGroupId) {
+                await clearDentalGroupSlot({
+                  dentalGroupId: appointment.dentalGroupId,
+                  slotNumber: appointment.slotNumber,
+                  appointments,
+                });
+              } else {
+                await deleteAppointment({
+                  id: appointment.id,
+                  delegateId: appointment.personId || appointment.delegateId,
+                  supplierId: appointment.supplierId,
+                  slotNumber: appointment.slotNumber,
+                  personType: appointment.personType || "delegate",
+                  personId: appointment.personId || appointment.delegateId,
+                });
+              }
             } catch (e) {
               Alert.alert("Error", e.message);
             }
@@ -77,7 +124,7 @@ export default function SupplierDetailScreen() {
   if (!supplier) {
     return (
       <SafeAreaView style={styles.safe} edges={[]}>
-        <AppHeader showBack onBackPress={() => router.back()} showEdit={false} />
+        <AppHeader showBack onBackPress={() => router.replace("/(main)/suppliers")} showEdit={false} />
         <View style={styles.centered}>
           <Text style={styles.notFound}>Supplier not found</Text>
         </View>
@@ -89,7 +136,7 @@ export default function SupplierDetailScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
-      <AppHeader showBack onBackPress={() => router.back()} showEdit={false} />
+      <AppHeader showBack onBackPress={() => router.replace("/(main)/suppliers")} showEdit={false} />
       <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.profileSection}>
@@ -136,38 +183,36 @@ export default function SupplierDetailScreen() {
           <Text style={styles.sectionTitle}>Meeting Schedule</Text>
 
           {MEETING_SLOTS.map((slot) => {
-            const appointment = supplierAppointments.find(
-              (a) => a.slotNumber === slot.slotNumber
-            );
+            const display = getSlotDisplay(slot.slotNumber);
 
             return (
               <View key={slot.slotNumber} style={styles.slotRow}>
                 <Text style={styles.timeLabel}>{slot.slotTime}</Text>
 
-                {appointment ? (
+                {display ? (
                   isAdminSuppliers ? (
                     <TouchableOpacity
                       style={[styles.slotCard, styles.slotCardFilled]}
                       activeOpacity={0.7}
-                      onPress={() => handleDeleteAppointment(appointment)}
+                      onPress={() => handleDeleteSlot(display)}
                     >
                       <View style={styles.slotCardRow}>
                         <View style={styles.dotGold} />
-                        <Text style={styles.slotName}>
-                          {appointment.personName || appointment.delegateName}
-                        </Text>
+                        <Text style={styles.slotName}>{display.title}</Text>
                       </View>
-                      <Text style={styles.slotSubtext}>
-                        {appointment.delegateOrganisation || ""}
-                      </Text>
-                      {appointment.personType === "delegate" ? (
+                      {display.subtitle ? (
+                        <Text style={styles.slotSubtext}>
+                          {display.subtitle}
+                        </Text>
+                      ) : null}
+                      {display.tag === "Dental Group" ? (
                         <View style={styles.typeTagDelegate}>
                           <Text style={styles.typeTagDelegateText}>
-                            Delegate
+                            Dental Group
                           </Text>
                         </View>
                       ) : null}
-                      {appointment.personType === "speaker" ? (
+                      {display.tag === "Speaker" ? (
                         <View style={styles.typeTagSpeaker}>
                           <Text style={styles.typeTagSpeakerText}>
                             Speaker
@@ -187,21 +232,21 @@ export default function SupplierDetailScreen() {
                     <View style={[styles.slotCard, styles.slotCardFilled]}>
                       <View style={styles.slotCardRow}>
                         <View style={styles.dotGold} />
-                        <Text style={styles.slotName}>
-                          {appointment.personName || appointment.delegateName}
-                        </Text>
+                        <Text style={styles.slotName}>{display.title}</Text>
                       </View>
-                      <Text style={styles.slotSubtext}>
-                        {appointment.delegateOrganisation || ""}
-                      </Text>
-                      {appointment.personType === "delegate" ? (
+                      {display.subtitle ? (
+                        <Text style={styles.slotSubtext}>
+                          {display.subtitle}
+                        </Text>
+                      ) : null}
+                      {display.tag === "Dental Group" ? (
                         <View style={styles.typeTagDelegate}>
                           <Text style={styles.typeTagDelegateText}>
-                            Delegate
+                            Dental Group
                           </Text>
                         </View>
                       ) : null}
-                      {appointment.personType === "speaker" ? (
+                      {display.tag === "Speaker" ? (
                         <View style={styles.typeTagSpeaker}>
                           <Text style={styles.typeTagSpeakerText}>
                             Speaker

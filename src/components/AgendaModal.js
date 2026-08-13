@@ -7,10 +7,10 @@ import {
   StyleSheet,
   Pressable,
   TextInput,
-  ScrollView,
   ActivityIndicator,
   Alert,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
 import { addAgenda, updateAgenda } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
@@ -110,9 +110,13 @@ export default function AgendaModal({ visible, onClose, item }) {
             </TouchableOpacity>
           </View>
 
-          <ScrollView
+          <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            enableOnAndroid
+            extraScrollHeight={0}
+            extraHeight={0}
+            contentContainerStyle={{ paddingBottom: 4 }}
           >
             <View style={styles.field}>
               <Text style={styles.label}>Title *</Text>
@@ -210,7 +214,7 @@ export default function AgendaModal({ visible, onClose, item }) {
                 </Text>
               )}
             </TouchableOpacity>
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -229,7 +233,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 24,
     paddingTop: 20,
-    paddingBottom: 40,
+    paddingBottom: 16,
     maxHeight: "90%",
   },
   handleBar: {
@@ -307,7 +311,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     alignItems: "center",
     marginTop: 8,
-    marginBottom: 16,
+    marginBottom: 8,
   },
   saveButtonDisabled: {
     opacity: 0.7,

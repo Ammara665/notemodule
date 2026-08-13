@@ -110,7 +110,8 @@ export default function DelegatesScreen() {
   function renderHeader() {
     return (
       <AppHeader
-        showBack={false}
+        showBack
+        onBackPress={() => router.replace("/(main)/home")}
         showEdit
         isAdminActive={isAdminDelegates}
         onEditPress={() => requestAdminToggle("delegates")}
@@ -165,12 +166,15 @@ export default function DelegatesScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={[]}>
         {renderHeader()}
-        <View style={styles.centered}>
-          <Ionicons name="people-outline" size={48} color={colors.border} />
-          <Text style={styles.emptyTitle}>No delegates added yet</Text>
-          {isAdminDelegates ? (
-            <Text style={styles.emptyHint}>Tap + to add a delegate</Text>
-          ) : null}
+        <View style={styles.container}>
+          {renderSearchBar()}
+          <View style={styles.centered}>
+            <Ionicons name="people-outline" size={48} color={colors.border} />
+            <Text style={styles.emptyTitle}>No delegates added yet</Text>
+            {isAdminDelegates ? (
+              <Text style={styles.emptyHint}>Tap + to add a delegate</Text>
+            ) : null}
+          </View>
           {isAdminDelegates ? (
             <TouchableOpacity
               style={styles.fab}
@@ -183,15 +187,15 @@ export default function DelegatesScreen() {
               <Ionicons name="add" size={28} color={colors.surface} />
             </TouchableOpacity>
           ) : null}
+          <DelegateModal
+            visible={delegateModalVisible}
+            onClose={() => {
+              setDelegateModalVisible(false);
+              setSelectedDelegate(null);
+            }}
+            delegate={selectedDelegate}
+          />
         </View>
-        <DelegateModal
-          visible={delegateModalVisible}
-          onClose={() => {
-            setDelegateModalVisible(false);
-            setSelectedDelegate(null);
-          }}
-          delegate={selectedDelegate}
-        />
       </SafeAreaView>
     );
   }
@@ -358,16 +362,15 @@ const styles = StyleSheet.create({
   },
   searchWrap: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    paddingTop: 16,
+    paddingBottom: 10,
+    backgroundColor: colors.background,
   },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: colors.background,
-    borderRadius: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 12,

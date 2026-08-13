@@ -7,43 +7,72 @@ import {
   StyleSheet,
   Pressable,
   TextInput,
-  ScrollView,
   ActivityIndicator,
   Alert,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
 import { addSpeaker, updateSpeaker } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import PhotoUploadField from "./PhotoUploadField";
+
+function AppField({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  keyboardType,
+  autoCapitalize,
+  multiline,
+  numberOfLines,
+  style,
+  editable = true,
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        style={[styles.input, multiline && styles.multilineInput, style]}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textMuted}
+        keyboardType={keyboardType || "default"}
+        autoCapitalize={autoCapitalize || "sentences"}
+        editable={editable}
+        multiline={multiline}
+        numberOfLines={numberOfLines}
+        textAlignVertical={multiline ? "top" : "center"}
+      />
+    </View>
+  );
+}
 
 export default function SpeakerModal({ visible, onClose, speaker }) {
   const [name, setName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [organisation, setOrganisation] = useState("");
-  const [phone, setPhone] = useState("");
   const [photo, setPhoto] = useState("");
-  const [bio, setBio] = useState("");
   const [loading, setLoading] = useState(false);
   const activeEvent = useAppStore((state) => state.activeEvent);
 
   const isEditing = speaker !== null;
 
   useEffect(() => {
+    if (!visible) return;
+
     if (speaker) {
       setName(speaker.name || "");
       setJobTitle(speaker.jobTitle || "");
       setOrganisation(speaker.organisation || "");
-      setPhone(speaker.phone || "");
       setPhoto(speaker.photo || "");
-      setBio(speaker.bio || "");
     } else {
       setName("");
       setJobTitle("");
       setOrganisation("");
-      setPhone("");
       setPhoto("");
-      setBio("");
     }
   }, [speaker, visible]);
 
@@ -59,9 +88,9 @@ export default function SpeakerModal({ visible, onClose, speaker }) {
         name: name.trim(),
         jobTitle: jobTitle.trim(),
         organisation: organisation.trim(),
-        phone: phone.trim(),
+        phone: isEditing ? speaker.phone || "" : "",
         photo: photo.trim(),
-        bio: bio.trim(),
+        bio: isEditing ? speaker.bio || "" : "",
       };
 
       if (isEditing) {
@@ -81,37 +110,6 @@ export default function SpeakerModal({ visible, onClose, speaker }) {
   function handleClose() {
     if (loading) return;
     onClose();
-  }
-
-  function AppField({
-    label,
-    value,
-    onChangeText,
-    placeholder,
-    keyboardType,
-    autoCapitalize,
-    multiline,
-    numberOfLines,
-    style,
-  }) {
-    return (
-      <View style={styles.field}>
-        <Text style={styles.label}>{label}</Text>
-        <TextInput
-          style={[styles.input, multiline && styles.multilineInput, style]}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={colors.textMuted}
-          keyboardType={keyboardType || "default"}
-          autoCapitalize={autoCapitalize || "sentences"}
-          editable={!loading}
-          multiline={multiline}
-          numberOfLines={numberOfLines}
-          textAlignVertical={multiline ? "top" : "center"}
-        />
-      </View>
-    );
   }
 
   return (
@@ -134,9 +132,13 @@ export default function SpeakerModal({ visible, onClose, speaker }) {
             </TouchableOpacity>
           </View>
 
-          <ScrollView
+          <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            enableOnAndroid
+            extraScrollHeight={0}
+            extraHeight={0}
+            contentContainerStyle={styles.scrollContent}
           >
             <AppField
               label="Full Name *"
@@ -144,6 +146,7 @@ export default function SpeakerModal({ visible, onClose, speaker }) {
               onChangeText={setName}
               placeholder="Enter speaker name"
               autoCapitalize="words"
+              editable={!loading}
             />
             <AppField
               label="Job Title"
@@ -151,6 +154,7 @@ export default function SpeakerModal({ visible, onClose, speaker }) {
               onChangeText={setJobTitle}
               placeholder="e.g. Keynote Speaker"
               autoCapitalize="words"
+              editable={!loading}
             />
             <AppField
               label="Organisation"
@@ -158,32 +162,14 @@ export default function SpeakerModal({ visible, onClose, speaker }) {
               onChangeText={setOrganisation}
               placeholder="e.g. Smile Dental Group"
               autoCapitalize="words"
+              editable={!loading}
             />
-            <AppField
-              label="Phone"
-              value={phone}
-              onChangeText={setPhone}
-              placeholder="Enter phone number"
-              keyboardType="phone-pad"
-              autoCapitalize="none"
-            />
-            <AppField
-              label="Photo URL"
+            <PhotoUploadField
+              label="Photo"
               value={photo}
-              onChangeText={setPhoto}
-              placeholder="https://..."
-              keyboardType="url"
-              autoCapitalize="none"
-            />
-            <Text style={styles.hint}>Paste image URL for speaker photo</Text>
-            <AppField
-              label="Bio"
-              value={bio}
-              onChangeText={setBio}
-              placeholder="Brief speaker biography..."
-              multiline
-              numberOfLines={4}
-              style={styles.bioInput}
+              onChange={setPhoto}
+              folder="speakers"
+              disabled={loading}
             />
 
             <TouchableOpacity
@@ -200,7 +186,7 @@ export default function SpeakerModal({ visible, onClose, speaker }) {
                 </Text>
               )}
             </TouchableOpacity>
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -219,7 +205,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 24,
     paddingTop: 20,
-    paddingBottom: 40,
+    paddingBottom: 16,
     maxHeight: "90%",
   },
   handleBar: {
@@ -240,6 +226,9 @@ const styles = StyleSheet.create({
     fontSize: typography.xl,
     fontWeight: typography.bold,
     color: colors.primary,
+  },
+  scrollContent: {
+    paddingBottom: 4,
   },
   field: {
     marginBottom: 16,
@@ -263,22 +252,13 @@ const styles = StyleSheet.create({
   multilineInput: {
     textAlignVertical: "top",
   },
-  bioInput: {
-    height: 100,
-  },
-  hint: {
-    fontSize: typography.xs,
-    color: colors.textMuted,
-    marginTop: -10,
-    marginBottom: 16,
-  },
   saveButton: {
     backgroundColor: colors.gold,
     borderRadius: 12,
     paddingVertical: 16,
     alignItems: "center",
     marginTop: 8,
-    marginBottom: 16,
+    marginBottom: 8,
   },
   saveButtonDisabled: {
     opacity: 0.7,

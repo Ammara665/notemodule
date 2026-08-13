@@ -110,7 +110,7 @@ export default function AgendaScreen() {
     <SafeAreaView style={styles.safe} edges={[]}>
       <AppHeader
         showBack={true}
-        onBackPress={() => router.back()}
+        onBackPress={() => router.replace("/(main)/home")}
         showEdit={true}
         isAdminActive={isAdminAgenda}
         onEditPress={handleEditPress}

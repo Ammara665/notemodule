@@ -7,21 +7,21 @@ import {
   StyleSheet,
   Pressable,
   TextInput,
-  ScrollView,
   ActivityIndicator,
   Alert,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
 import { addDelegate, updateDelegate } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import PhotoUploadField from "./PhotoUploadField";
 
 export default function DelegateModal({ visible, onClose, delegate }) {
   const [name, setName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [organisation, setOrganisation] = useState("");
-  const [phone, setPhone] = useState("");
   const [photo, setPhoto] = useState("");
   const [loading, setLoading] = useState(false);
   const activeEvent = useAppStore((state) => state.activeEvent);
@@ -33,13 +33,11 @@ export default function DelegateModal({ visible, onClose, delegate }) {
       setName(delegate.name || "");
       setJobTitle(delegate.jobTitle || "");
       setOrganisation(delegate.organisation || "");
-      setPhone(delegate.phone || "");
       setPhoto(delegate.photo || "");
     } else {
       setName("");
       setJobTitle("");
       setOrganisation("");
-      setPhone("");
       setPhoto("");
     }
   }, [delegate, visible]);
@@ -56,7 +54,7 @@ export default function DelegateModal({ visible, onClose, delegate }) {
         name: name.trim(),
         jobTitle: jobTitle.trim(),
         organisation: organisation.trim(),
-        phone: phone.trim(),
+        phone: isEditing ? delegate.phone || "" : "",
         photo: photo.trim(),
       };
 
@@ -124,9 +122,13 @@ export default function DelegateModal({ visible, onClose, delegate }) {
             </TouchableOpacity>
           </View>
 
-          <ScrollView
+          <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            enableOnAndroid
+            extraScrollHeight={0}
+            extraHeight={0}
+            contentContainerStyle={styles.scrollContent}
           >
             <AppField
               label="Name *"
@@ -149,21 +151,12 @@ export default function DelegateModal({ visible, onClose, delegate }) {
               placeholder="e.g. Smile Dental Group"
               autoCapitalize="words"
             />
-            <AppField
-              label="Phone"
-              value={phone}
-              onChangeText={setPhone}
-              placeholder="Enter phone number"
-              keyboardType="phone-pad"
-              autoCapitalize="none"
-            />
-            <AppField
-              label="Photo URL"
+            <PhotoUploadField
+              label="Photo"
               value={photo}
-              onChangeText={setPhoto}
-              placeholder="https://..."
-              keyboardType="url"
-              autoCapitalize="none"
+              onChange={setPhoto}
+              folder="delegates"
+              disabled={loading}
             />
 
             <TouchableOpacity
@@ -180,7 +173,7 @@ export default function DelegateModal({ visible, onClose, delegate }) {
                 </Text>
               )}
             </TouchableOpacity>
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -199,7 +192,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 24,
     paddingTop: 20,
-    paddingBottom: 40,
+    paddingBottom: 16,
     maxHeight: "90%",
   },
   handleBar: {
@@ -220,6 +213,9 @@ const styles = StyleSheet.create({
     fontSize: typography.xl,
     fontWeight: typography.bold,
     color: colors.primary,
+  },
+  scrollContent: {
+    paddingBottom: 4,
   },
   field: {
     marginBottom: 16,
@@ -246,7 +242,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     alignItems: "center",
     marginTop: 8,
-    marginBottom: 16,
+    marginBottom: 8,
   },
   saveButtonDisabled: {
     opacity: 0.7,

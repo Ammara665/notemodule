@@ -7,31 +7,19 @@ import {
   StyleSheet,
   Pressable,
   TextInput,
-  ScrollView,
   ActivityIndicator,
   Alert,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
 import { addSupplier, updateSupplier } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
-
-const CATEGORIES = [
-  "Recruitment",
-  "Procurement",
-  "Practice Sales",
-  "Property",
-  "Legal",
-  "Finance",
-  "Training",
-  "Software",
-  "Other",
-];
+import PhotoUploadField from "./PhotoUploadField";
 
 export default function SupplierModal({ visible, onClose, supplier }) {
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [logo, setLogo] = useState("");
   const [loading, setLoading] = useState(false);
@@ -42,12 +30,10 @@ export default function SupplierModal({ visible, onClose, supplier }) {
   useEffect(() => {
     if (supplier) {
       setName(supplier.name || "");
-      setCategory(supplier.category || "");
       setDescription(supplier.description || "");
       setLogo(supplier.logo || "");
     } else {
       setName("");
-      setCategory("");
       setDescription("");
       setLogo("");
     }
@@ -63,7 +49,7 @@ export default function SupplierModal({ visible, onClose, supplier }) {
     try {
       const data = {
         name: name.trim(),
-        category: category.trim(),
+        category: isEditing ? supplier.category || "" : "",
         description: description.trim(),
         logo: logo.trim(),
         eventId: activeEvent.id,
@@ -101,16 +87,20 @@ export default function SupplierModal({ visible, onClose, supplier }) {
 
           <View style={styles.header}>
             <Text style={styles.title}>
-              {isEditing ? "Edit Supplier" : "Add Supplier"}
+              {isEditing ? "Edit Partner" : "Add Partner"}
             </Text>
             <TouchableOpacity onPress={handleClose} activeOpacity={0.7}>
               <Ionicons name="close" size={24} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView
+          <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            enableOnAndroid
+            extraScrollHeight={0}
+            extraHeight={0}
+            contentContainerStyle={styles.scrollContent}
           >
             <View style={styles.field}>
               <Text style={styles.label}>Company Name *</Text>
@@ -122,54 +112,6 @@ export default function SupplierModal({ visible, onClose, supplier }) {
                 placeholderTextColor={colors.textMuted}
                 editable={!loading}
               />
-            </View>
-
-            <View style={styles.field}>
-              <Text style={styles.label}>Category</Text>
-              <Text
-                style={[
-                  styles.categoryPreview,
-                  { color: category ? colors.textPrimary : colors.textMuted },
-                ]}
-              >
-                {category || "Select a category"}
-              </Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={styles.categoryScroll}
-              >
-                {CATEGORIES.map((item) => {
-                  const selected = category === item;
-                  return (
-                    <TouchableOpacity
-                      key={item}
-                      style={[
-                        styles.categoryPill,
-                        selected
-                          ? styles.categoryPillSelected
-                          : styles.categoryPillDefault,
-                      ]}
-                      onPress={() => setCategory(item)}
-                      activeOpacity={0.7}
-                      disabled={loading}
-                    >
-                      <Text
-                        style={[
-                          styles.categoryPillText,
-                          {
-                            color: selected
-                              ? colors.surface
-                              : colors.textSecondary,
-                          },
-                        ]}
-                      >
-                        {item}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
             </View>
 
             <View style={styles.field}>
@@ -187,22 +129,13 @@ export default function SupplierModal({ visible, onClose, supplier }) {
               />
             </View>
 
-            <View style={styles.field}>
-              <Text style={styles.label}>Logo URL</Text>
-              <TextInput
-                style={styles.input}
-                value={logo}
-                onChangeText={setLogo}
-                placeholder="https://..."
-                placeholderTextColor={colors.textMuted}
-                autoCapitalize="none"
-                keyboardType="url"
-                editable={!loading}
-              />
-              <Text style={styles.hint}>
-                Paste an image URL for the company logo
-              </Text>
-            </View>
+            <PhotoUploadField
+              label="Logo"
+              value={logo}
+              onChange={setLogo}
+              folder="suppliers"
+              disabled={loading}
+            />
 
             <TouchableOpacity
               style={[styles.saveButton, loading && styles.saveButtonDisabled]}
@@ -214,11 +147,11 @@ export default function SupplierModal({ visible, onClose, supplier }) {
                 <ActivityIndicator size="small" color={colors.surface} />
               ) : (
                 <Text style={styles.saveButtonText}>
-                  {isEditing ? "Save Changes" : "Add Supplier"}
+                  {isEditing ? "Save Changes" : "Add Partner"}
                 </Text>
               )}
             </TouchableOpacity>
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -237,7 +170,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 24,
     paddingTop: 20,
-    paddingBottom: 40,
+    paddingBottom: 16,
     maxHeight: "90%",
   },
   handleBar: {
@@ -258,6 +191,9 @@ const styles = StyleSheet.create({
     fontSize: typography.xl,
     fontWeight: typography.bold,
     color: colors.primary,
+  },
+  scrollContent: {
+    paddingBottom: 4,
   },
   field: {
     marginBottom: 16,
@@ -282,44 +218,13 @@ const styles = StyleSheet.create({
     height: 80,
     textAlignVertical: "top",
   },
-  categoryPreview: {
-    fontSize: typography.md,
-    marginBottom: 10,
-  },
-  categoryScroll: {
-    marginBottom: 0,
-  },
-  categoryPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginRight: 8,
-  },
-  categoryPillSelected: {
-    backgroundColor: colors.gold,
-    borderColor: colors.gold,
-    borderWidth: 1,
-  },
-  categoryPillDefault: {
-    backgroundColor: colors.background,
-    borderColor: colors.border,
-    borderWidth: 1,
-  },
-  categoryPillText: {
-    fontSize: typography.sm,
-  },
-  hint: {
-    fontSize: typography.xs,
-    color: colors.textMuted,
-    marginTop: 6,
-  },
   saveButton: {
     backgroundColor: colors.gold,
     borderRadius: 12,
     paddingVertical: 16,
     alignItems: "center",
     marginTop: 8,
-    marginBottom: 16,
+    marginBottom: 8,
   },
   saveButtonDisabled: {
     opacity: 0.7,

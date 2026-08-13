@@ -7,15 +7,16 @@ import {
   StyleSheet,
   Pressable,
   TextInput,
-  ScrollView,
   ActivityIndicator,
   Alert,
 } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
 import { addPanel, updatePanel } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import PhotoUploadField from "./PhotoUploadField";
 
 export default function PanelModal({ visible, onClose, panel }) {
   const [title, setTitle] = useState("");
@@ -124,9 +125,13 @@ export default function PanelModal({ visible, onClose, panel }) {
             </TouchableOpacity>
           </View>
 
-          <ScrollView
+          <KeyboardAwareScrollView
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            enableOnAndroid
+            extraScrollHeight={0}
+            extraHeight={0}
+            contentContainerStyle={{ paddingBottom: 4 }}
           >
             <AppField
               label="Panel Title *"
@@ -141,14 +146,13 @@ export default function PanelModal({ visible, onClose, panel }) {
               placeholder="e.g. 11:05 - 11:50"
             />
             <Text style={styles.hint}>Enter the session time</Text>
-            <AppField
-              label="Image URL"
+            <PhotoUploadField
+              label="Photo"
               value={image}
-              onChangeText={setImage}
-              placeholder="https://..."
-              autoCapitalize="none"
+              onChange={setImage}
+              folder="panels"
+              disabled={loading}
             />
-            <Text style={styles.hint}>Paste image URL for panel photo</Text>
             <AppField
               label="Description"
               value={description}
@@ -174,7 +178,7 @@ export default function PanelModal({ visible, onClose, panel }) {
                 </Text>
               )}
             </TouchableOpacity>
-          </ScrollView>
+          </KeyboardAwareScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -193,7 +197,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingHorizontal: 24,
     paddingTop: 20,
-    paddingBottom: 40,
+    paddingBottom: 16,
     maxHeight: "90%",
   },
   handleBar: {
@@ -252,7 +256,7 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     alignItems: "center",
     marginTop: 8,
-    marginBottom: 16,
+    marginBottom: 8,
   },
   saveButtonDisabled: {
     opacity: 0.7,

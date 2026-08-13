@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -12,7 +12,10 @@ import {
   Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { createAppointment } from "../firebase/firestoreService";
+import {
+  createAppointment,
+  assignDentalGroupSlot,
+} from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
@@ -28,6 +31,7 @@ export default function QuickAssignModal({
   const delegates = useAppStore((state) => state.delegates);
   const speakers = useAppStore((state) => state.speakers);
   const suppliers = useAppStore((state) => state.suppliers);
+  const dentalGroups = useAppStore((state) => state.dentalGroups);
   const appointments = useAppStore((state) => state.appointments);
 
   const [selectedItem, setSelectedItem] = useState(null);
@@ -51,29 +55,49 @@ export default function QuickAssignModal({
         )
       : [];
 
-  const combinedList = [
-    ...delegates.map((d) => ({ ...d, personType: "delegate" })),
-    ...speakers.map((s) => ({ ...s, personType: "speaker" })),
-  ];
+  const availableDentalGroups = useMemo(() => {
+    if (mode !== "supplier" || !fixedSlot) return [];
 
-  const availablePeople =
-    mode === "supplier" && fixedSlot
-      ? combinedList.filter(
-          (person) =>
-            !appointments.some(
-              (appointment) =>
-                appointment.personId === person.id &&
-                appointment.slotNumber === fixedSlot.slotNumber
-            ) &&
-            !appointments.some(
-              (appointment) =>
-                appointment.delegateId === person.id &&
-                appointment.slotNumber === fixedSlot.slotNumber
-            )
-        )
-      : [];
+    return dentalGroups
+      .map((group) => {
+        const members = delegates.filter(
+          (d) =>
+            d.dentalGroupId === group.id ||
+            (group.memberIds || []).includes(d.id)
+        );
+        return { ...group, members, itemType: "dentalGroup" };
+      })
+      .filter((group) => {
+        if (!group.members || group.members.length === 0) return false;
+        const alreadyBooked = appointments.some(
+          (a) =>
+            a.dentalGroupId === group.id &&
+            a.slotNumber === fixedSlot.slotNumber
+        );
+        return !alreadyBooked;
+      });
+  }, [mode, fixedSlot, dentalGroups, delegates, appointments]);
 
-  const listData = mode === "delegate" ? availableSuppliers : availablePeople;
+  const availableSpeakers = useMemo(() => {
+    if (mode !== "supplier" || !fixedSlot) return [];
+
+    return speakers
+      .filter(
+        (person) =>
+          !appointments.some(
+            (appointment) =>
+              (appointment.personId === person.id ||
+                appointment.delegateId === person.id) &&
+              appointment.slotNumber === fixedSlot.slotNumber
+          )
+      )
+      .map((s) => ({ ...s, itemType: "speaker", personType: "speaker" }));
+  }, [mode, fixedSlot, speakers, appointments]);
+
+  const listData =
+    mode === "delegate"
+      ? availableSuppliers
+      : [...availableDentalGroups, ...availableSpeakers];
 
   async function handleConfirm() {
     if (!selectedItem) {
@@ -93,11 +117,23 @@ export default function QuickAssignModal({
           slotNumber: fixedSlot.slotNumber,
           slotTime: fixedSlot.slotTime,
         });
+      } else if (selectedItem.itemType === "dentalGroup") {
+        await assignDentalGroupSlot({
+          eventId: activeEvent.id,
+          dentalGroupId: selectedItem.id,
+          dentalGroupName: selectedItem.name,
+          members: selectedItem.members,
+          slotNumber: fixedSlot.slotNumber,
+          slotTime: fixedSlot.slotTime,
+          isBreak: false,
+          supplierId: fixedItem.id,
+          supplierName: fixedItem.name,
+        });
       } else {
         await createAppointment({
           personId: selectedItem.id,
           personName: selectedItem.name,
-          personType: selectedItem.personType,
+          personType: "speaker",
           personOrganisation: selectedItem.organisation || "",
           delegateId: selectedItem.id,
           delegateName: selectedItem.name,
@@ -126,6 +162,8 @@ export default function QuickAssignModal({
     onClose();
   }
 
+  const isSupplierMode = mode === "supplier";
+
   return (
     <Modal
       visible={visible}
@@ -140,8 +178,8 @@ export default function QuickAssignModal({
           <View style={styles.header}>
             <Text style={styles.title}>
               {mode === "delegate"
-                ? "Available Suppliers"
-                : "Available Delegates"}
+                ? "Available Partners"
+                : "Available Dental Groups"}
             </Text>
             <TouchableOpacity onPress={handleClose} activeOpacity={0.7}>
               <Ionicons name="close" size={24} color={colors.textMuted} />
@@ -154,8 +192,8 @@ export default function QuickAssignModal({
               <Text style={styles.slotTime}>{fixedSlot?.slotTime || ""}</Text>
               <Text style={styles.slotHint}>
                 {mode === "delegate"
-                  ? "Select a supplier for " + (fixedItem?.name || "")
-                  : "Select a delegate for " + (fixedItem?.name || "")}
+                  ? "Select a partner for " + (fixedItem?.name || "")
+                  : "Select a dental group for " + (fixedItem?.name || "")}
               </Text>
             </View>
           </View>
@@ -169,8 +207,8 @@ export default function QuickAssignModal({
               />
               <Text style={styles.emptyTitle}>
                 {mode === "delegate"
-                  ? "No suppliers available at this time"
-                  : "No delegates or speakers available at this time"}
+                  ? "No partners available at this time"
+                  : "No dental groups available at this time"}
               </Text>
               <Text style={styles.emptySubtitle}>
                 All are booked at this slot
@@ -180,18 +218,20 @@ export default function QuickAssignModal({
             <FlatList
               data={listData}
               keyExtractor={(item) =>
-                mode === "supplier"
-                  ? item.personType + "-" + item.id
-                  : item.id
+                (item.itemType || item.personType || "item") + "-" + item.id
               }
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{ paddingBottom: 8 }}
               renderItem={({ item }) => {
-                const selected = selectedItem?.id === item.id;
+                const selected =
+                  selectedItem?.id === item.id &&
+                  selectedItem?.itemType === item.itemType;
                 const imageUri = item.photo || item.logo;
                 const freeSlots = item.slots?.filter(
                   (s) => s.delegateId === null
                 ).length;
+                const isDentalGroup = item.itemType === "dentalGroup";
+                const isSpeaker = item.itemType === "speaker";
 
                 return (
                   <TouchableOpacity
@@ -208,13 +248,15 @@ export default function QuickAssignModal({
                       <Image
                         source={{ uri: imageUri }}
                         style={
-                          mode === "delegate" ? styles.logo : styles.avatar
+                          mode === "delegate" || isDentalGroup
+                            ? styles.logo
+                            : styles.avatar
                         }
                       />
                     ) : (
                       <View
                         style={
-                          mode === "delegate"
+                          mode === "delegate" || isDentalGroup
                             ? styles.logoFallback
                             : styles.avatarFallback
                         }
@@ -228,24 +270,22 @@ export default function QuickAssignModal({
                     <View style={styles.info}>
                       <View style={styles.nameRow}>
                         <Text style={styles.itemName}>{item.name}</Text>
-                        {mode === "supplier" ? (
+                        {isSupplierMode ? (
                           <View
                             style={
-                              item.personType === "speaker"
+                              isSpeaker
                                 ? styles.typeTagSpeaker
-                                : styles.typeTagDelegate
+                                : styles.typeTagGroup
                             }
                           >
                             <Text
                               style={
-                                item.personType === "speaker"
+                                isSpeaker
                                   ? styles.typeTagSpeakerText
-                                  : styles.typeTagDelegateText
+                                  : styles.typeTagGroupText
                               }
                             >
-                              {item.personType === "speaker"
-                                ? "Speaker"
-                                : "Delegate"}
+                              {isSpeaker ? "Speaker" : "Dental Group"}
                             </Text>
                           </View>
                         ) : null}
@@ -258,6 +298,19 @@ export default function QuickAssignModal({
                           ) : null}
                           <Text style={styles.meta}>
                             {(freeSlots ?? 0) + " slots still free"}
+                          </Text>
+                        </>
+                      ) : isDentalGroup ? (
+                        <>
+                          {item.location ? (
+                            <Text style={styles.organisation}>
+                              {item.location}
+                            </Text>
+                          ) : null}
+                          <Text style={styles.meta}>
+                            {(item.members?.length || 0) +
+                              " delegate" +
+                              ((item.members?.length || 0) === 1 ? "" : "s")}
                           </Text>
                         </>
                       ) : (
@@ -459,13 +512,13 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     flex: 1,
   },
-  typeTagDelegate: {
+  typeTagGroup: {
     backgroundColor: "#eff6ff",
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 10,
   },
-  typeTagDelegateText: {
+  typeTagGroupText: {
     fontSize: typography.xs,
     fontWeight: typography.bold,
     color: "#3b82f6",

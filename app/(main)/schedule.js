@@ -1,68 +1,168 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   View,
   Text,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   StyleSheet,
   Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import useAppStore from "../../src/store/useAppStore";
 import {
-  listenToAppointments,
   deleteAppointment,
+  clearDentalGroupSlot,
 } from "../../src/firebase/firestoreService";
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 import AppointmentModal from "../../src/components/AppointmentModal";
 import AppHeader from "../../src/components/AppHeader";
-
-const MEETING_SLOTS = [
-  { slotNumber: 1, slotTime: "10:20 - 10:40" },
-  { slotNumber: 2, slotTime: "10:45 - 11:05" },
-  { slotNumber: 3, slotTime: "11:55 - 12:15" },
-  { slotNumber: 4, slotTime: "12:20 - 12:40" },
-  { slotNumber: 5, slotTime: "14:20 - 14:40" },
-  { slotNumber: 6, slotTime: "14:45 - 15:05" },
-  { slotNumber: 7, slotTime: "15:55 - 16:15" },
-  { slotNumber: 8, slotTime: "16:20 - 16:40" },
-];
+import { MEETING_SLOTS } from "../../src/constants/meetingSlots";
 
 export default function ScheduleScreen() {
-  const activeEvent = useAppStore((state) => state.activeEvent);
+  const router = useRouter();
   const appointments = useAppStore((state) => state.appointments);
-  const setAppointments = useAppStore((state) => state.setAppointments);
+  const dentalGroups = useAppStore((state) => state.dentalGroups);
+  const delegates = useAppStore((state) => state.delegates);
   const isAdminSchedule = useAppStore((state) => state.isAdminSchedule);
   const requestAdminToggle = useAppStore((state) => state.requestAdminToggle);
-  const [loading, setLoading] = useState(true);
   const [appointmentModalVisible, setAppointmentModalVisible] = useState(false);
+  const [selectedAppointment, setSelectedAppointment] = useState(null);
 
-  useEffect(() => {
-    if (activeEvent) {
-      const unsubscribe = listenToAppointments(activeEvent.id, (data) => {
-        setAppointments(data);
-        setLoading(false);
-      });
-      return unsubscribe;
+  function getDentalGroupName(appointment) {
+    if (appointment.dentalGroupName) return appointment.dentalGroupName;
+    if (appointment.dentalGroupId) {
+      const group = dentalGroups.find((g) => g.id === appointment.dentalGroupId);
+      if (group?.name) return group.name;
     }
-    setLoading(false);
-  }, [activeEvent, setAppointments]);
-
-  function getSlotAppointments(slotNumber) {
-    return appointments.filter((a) => a.slotNumber === slotNumber);
+    return (
+      appointment.personOrganisation ||
+      appointment.organisation ||
+      "—"
+    );
   }
 
-  function handleDeleteAppointment(appointment) {
+  function getNestedDelegateNames(groupAppointments, dentalGroupId) {
+    const namesFromAppts = groupAppointments
+      .map((a) => a.personName || a.delegateName)
+      .filter(Boolean);
+
+    if (namesFromAppts.length > 0) {
+      return [...new Set(namesFromAppts)];
+    }
+
+    if (!dentalGroupId) return [];
+
+    const group = dentalGroups.find((g) => g.id === dentalGroupId);
+    const memberIds = group?.memberIds || [];
+    return delegates
+      .filter(
+        (d) =>
+          d.dentalGroupId === dentalGroupId || memberIds.includes(d.id)
+      )
+      .map((d) => d.name)
+      .filter(Boolean);
+  }
+
+  // One card per dental-group meeting / break / speaker booking (not per nested delegate)
+  const entriesBySlot = useMemo(() => {
+    const map = {};
+    for (const slot of MEETING_SLOTS) {
+      map[slot.slotNumber] = [];
+    }
+
+    const dentalGroupBuckets = {};
+    const otherEntries = [];
+
+    for (const appointment of appointments || []) {
+      const slotNumber = appointment.slotNumber;
+      if (!map[slotNumber]) continue;
+
+      if (
+        appointment.personType !== "speaker" &&
+        appointment.dentalGroupId
+      ) {
+        const key = appointment.dentalGroupId + "::" + slotNumber;
+        if (!dentalGroupBuckets[key]) {
+          dentalGroupBuckets[key] = [];
+        }
+        dentalGroupBuckets[key].push(appointment);
+        continue;
+      }
+
+      otherEntries.push(appointment);
+    }
+
+    for (const key of Object.keys(dentalGroupBuckets)) {
+      const groupAppts = dentalGroupBuckets[key];
+      const sample = groupAppts[0];
+      map[sample.slotNumber].push({
+        id: "group-" + sample.dentalGroupId + "-" + sample.slotNumber,
+        kind: "dentalGroup",
+        sample,
+        groupAppointments: groupAppts,
+        supplierName: sample.isBreak ? "Break" : sample.supplierName || "—",
+        dentalGroupName: getDentalGroupName(sample),
+        dentalGroupId: sample.dentalGroupId,
+        delegateNames: getNestedDelegateNames(
+          groupAppts,
+          sample.dentalGroupId
+        ),
+        speakerName: "—",
+        isBreak: !!sample.isBreak,
+      });
+    }
+
+    for (const appointment of otherEntries) {
+      const isSpeaker = appointment.personType === "speaker";
+      map[appointment.slotNumber].push({
+        id: appointment.id,
+        kind: isSpeaker ? "speaker" : "legacy",
+        sample: appointment,
+        groupAppointments: [appointment],
+        supplierName: appointment.isBreak
+          ? "Break"
+          : appointment.supplierName || "—",
+        dentalGroupName: isSpeaker ? "—" : getDentalGroupName(appointment),
+        dentalGroupId: appointment.dentalGroupId || null,
+        delegateNames: isSpeaker
+          ? []
+          : [
+              appointment.personName ||
+                appointment.delegateName ||
+                "",
+            ].filter(Boolean),
+        speakerName: isSpeaker
+          ? appointment.personName || "—"
+          : "—",
+        isBreak: !!appointment.isBreak,
+      });
+    }
+
+    return map;
+  }, [appointments, dentalGroups, delegates]);
+
+  function handleDeleteEntry(entry) {
+    const label =
+      entry.kind === "dentalGroup"
+        ? entry.dentalGroupName
+        : entry.kind === "speaker"
+          ? entry.speakerName
+          : entry.delegateNames[0] || "this meeting";
+
     Alert.alert(
-      "Remove Meeting",
-      "Remove meeting between " +
-        appointment.delegateName +
-        " and " +
-        appointment.supplierName +
-        "?",
+      entry.isBreak ? "Remove Break" : "Remove Meeting",
+      entry.kind === "dentalGroup"
+        ? (entry.isBreak ? "Clear break for " : "Remove meeting for ") +
+            entry.dentalGroupName +
+            " (all nested delegates)?"
+        : "Remove meeting between " +
+            entry.supplierName +
+            " and " +
+            label +
+            "?",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -70,7 +170,15 @@ export default function ScheduleScreen() {
           style: "destructive",
           onPress: async () => {
             try {
-              await deleteAppointment(appointment);
+              if (entry.kind === "dentalGroup" && entry.dentalGroupId) {
+                await clearDentalGroupSlot({
+                  dentalGroupId: entry.dentalGroupId,
+                  slotNumber: entry.sample.slotNumber,
+                  appointments,
+                });
+              } else {
+                await deleteAppointment(entry.sample);
+              }
             } catch (e) {
               Alert.alert("Error", e.message);
             }
@@ -80,10 +188,22 @@ export default function ScheduleScreen() {
     );
   }
 
+  function handleEditEntry(entry) {
+    // Prefer a sample that carries dentalGroupId so edit can replace the whole group meeting
+    setSelectedAppointment(entry.sample);
+    setAppointmentModalVisible(true);
+  }
+
+  function handleCloseModal() {
+    setAppointmentModalVisible(false);
+    setSelectedAppointment(null);
+  }
+
   function renderHeader() {
     return (
       <AppHeader
-        showBack={false}
+        showBack
+        onBackPress={() => router.replace("/(main)/home")}
         showEdit
         isAdminActive={isAdminSchedule}
         onEditPress={() => requestAdminToggle("schedule")}
@@ -91,111 +211,119 @@ export default function ScheduleScreen() {
     );
   }
 
-  if (loading) {
-    return (
-      <SafeAreaView style={styles.safe} edges={[]}>
-        {renderHeader()}
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color={colors.gold} />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       {renderHeader()}
       <View style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {activeEvent ? (
+        <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.eventHeader}>
-            <Text style={styles.eventName}>{activeEvent.name}</Text>
-            <Text style={styles.eventDate}>{activeEvent.date}</Text>
+            <Text style={styles.eventName}>Scheduled Meetings</Text>
+            <Text style={styles.eventDate}>Event date: 4 February 2027</Text>
           </View>
-        ) : null}
 
-        {MEETING_SLOTS.map((slot) => {
-          const slotAppointments = getSlotAppointments(slot.slotNumber);
+          {MEETING_SLOTS.map((slot) => {
+            const entries = entriesBySlot[slot.slotNumber] || [];
 
-          return (
-            <View key={slot.slotNumber}>
-              <View style={styles.slotHeader}>
-                <View style={styles.goldBar} />
-                <Text style={styles.slotTitle}>
-                  {"Meeting " + slot.slotNumber}
-                </Text>
-                <Text style={styles.slotTime}>{slot.slotTime}</Text>
-              </View>
-
-              {slotAppointments.length === 0 ? (
-                <View style={styles.emptySlot}>
-                  <Text style={styles.emptySlotText}>
-                    No meetings scheduled
+            return (
+              <View key={slot.slotNumber}>
+                <View style={styles.slotHeader}>
+                  <View style={styles.goldBar} />
+                  <Text style={styles.slotTitle}>
+                    {"Meeting " + slot.slotNumber}
                   </Text>
+                  <Text style={styles.slotTime}>{slot.slotTime}</Text>
                 </View>
-              ) : (
-                slotAppointments.map((appointment) => (
-                  <View key={appointment.id} style={styles.appointmentCard}>
-                    <View style={styles.appointmentRow}>
-                      <View style={styles.appointmentInfo}>
-                        <Text style={styles.supplierName}>
-                          {appointment.supplierName}
-                        </Text>
 
-                        <View style={styles.delegateRow}>
-                          <Ionicons
-                            name="arrow-forward"
-                            size={12}
-                            color={colors.gold}
-                          />
-                          <Text style={styles.delegateName}>
-                            {appointment.delegateName}
+                {entries.length === 0 ? (
+                  <View style={styles.emptySlot}>
+                    <Text style={styles.emptySlotText}>
+                      No meetings scheduled
+                    </Text>
+                  </View>
+                ) : (
+                  entries.map((entry) => (
+                    <View key={entry.id} style={styles.appointmentCard}>
+                      <View style={styles.appointmentRow}>
+                        <View style={styles.appointmentInfo}>
+                          <Text style={styles.partyLine}>
+                            <Text style={styles.partyLabel}>Partner: </Text>
+                            {entry.supplierName}
+                          </Text>
+                          <Text style={styles.partyLine}>
+                            <Text style={styles.partyLabel}>
+                              Dental Group:{" "}
+                            </Text>
+                            {entry.dentalGroupName}
+                          </Text>
+                          {entry.delegateNames.length > 0 ? (
+                            <View style={styles.nestedBlock}>
+                              <Text style={styles.nestedLabel}>Delegates</Text>
+                              {entry.delegateNames.map((name) => (
+                                <Text key={name} style={styles.nestedName}>
+                                  {"· " + name}
+                                </Text>
+                              ))}
+                            </View>
+                          ) : null}
+                          <Text style={styles.partyLine}>
+                            <Text style={styles.partyLabel}>Speaker: </Text>
+                            {entry.speakerName}
                           </Text>
                         </View>
 
-                        {appointment.delegateOrganisation ? (
-                          <Text style={styles.organisation}>
-                            {appointment.delegateOrganisation}
-                          </Text>
+                        {isAdminSchedule ? (
+                          <View style={styles.adminIcons}>
+                            <TouchableOpacity
+                              onPress={() => handleEditEntry(entry)}
+                              style={styles.iconButton}
+                              activeOpacity={0.7}
+                            >
+                              <Ionicons
+                                name="create-outline"
+                                size={18}
+                                color={colors.gold}
+                              />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              onPress={() => handleDeleteEntry(entry)}
+                              style={styles.iconButton}
+                              activeOpacity={0.7}
+                            >
+                              <Ionicons
+                                name="trash-outline"
+                                size={18}
+                                color={colors.danger}
+                              />
+                            </TouchableOpacity>
+                          </View>
                         ) : null}
                       </View>
-
-                      {isAdminSchedule ? (
-                        <TouchableOpacity
-                          onPress={() => handleDeleteAppointment(appointment)}
-                          style={styles.deleteButton}
-                          activeOpacity={0.7}
-                        >
-                          <Ionicons
-                            name="trash-outline"
-                            size={18}
-                            color={colors.danger}
-                          />
-                        </TouchableOpacity>
-                      ) : null}
                     </View>
-                  </View>
-                ))
-              )}
-            </View>
-          );
-        })}
-      </ScrollView>
+                  ))
+                )}
+              </View>
+            );
+          })}
+        </ScrollView>
 
-      {isAdminSchedule ? (
-        <TouchableOpacity
-          style={styles.fab}
-          onPress={() => setAppointmentModalVisible(true)}
-          activeOpacity={0.85}
-        >
-          <Ionicons name="add" size={28} color={colors.surface} />
-        </TouchableOpacity>
-      ) : null}
+        {isAdminSchedule ? (
+          <TouchableOpacity
+            style={styles.fab}
+            onPress={() => {
+              setSelectedAppointment(null);
+              setAppointmentModalVisible(true);
+            }}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="add" size={28} color={colors.surface} />
+          </TouchableOpacity>
+        ) : null}
 
-      <AppointmentModal
-        visible={appointmentModalVisible}
-        onClose={() => setAppointmentModalVisible(false)}
-      />
+        <AppointmentModal
+          visible={appointmentModalVisible}
+          onClose={handleCloseModal}
+          appointment={selectedAppointment}
+        />
       </View>
     </SafeAreaView>
   );
@@ -204,7 +332,6 @@ export default function ScheduleScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    // backgroundColor: colors.navy,
   },
   container: {
     flex: 1,
@@ -238,18 +365,22 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   eventHeader: {
-    marginBottom: 0,
+    marginTop: 16,
+    marginBottom: 8,
+    alignItems: "center",
   },
   eventName: {
     fontSize: typography.lg,
     fontWeight: typography.bold,
     color: colors.primary,
-    marginBottom: 4,
+    textAlign: "center",
+    marginBottom: 8,
   },
   eventDate: {
     fontSize: typography.sm,
     color: colors.textMuted,
-    marginBottom: 16,
+    textAlign: "center",
+    marginBottom: 8,
   },
   slotHeader: {
     flexDirection: "row",
@@ -298,32 +429,46 @@ const styles = StyleSheet.create({
   },
   appointmentRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
   },
   appointmentInfo: {
     flex: 1,
   },
-  supplierName: {
+  partyLine: {
     fontSize: typography.sm,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  partyLabel: {
     fontWeight: typography.bold,
     color: colors.primary,
   },
-  delegateRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 4,
+  nestedBlock: {
+    marginTop: 6,
+    marginBottom: 2,
+    paddingLeft: 8,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.gold,
   },
-  delegateName: {
+  nestedLabel: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.textMuted,
+    marginBottom: 2,
+  },
+  nestedName: {
     fontSize: typography.sm,
     color: colors.textSecondary,
-    marginLeft: 4,
+    marginTop: 1,
   },
-  organisation: {
-    fontSize: typography.xs,
-    color: colors.textMuted,
-    marginTop: 2,
+  adminIcons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginLeft: 8,
+    paddingTop: 2,
   },
-  deleteButton: {
+  iconButton: {
     padding: 4,
   },
 });

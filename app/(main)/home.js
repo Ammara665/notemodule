@@ -8,9 +8,8 @@ import {
   Dimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AppHeader from "../../src/components/AppHeader";
-import useAppStore from "../../src/store/useAppStore";
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 
@@ -19,50 +18,38 @@ const CARD_WIDTH = (width - 48) / 2;
 
 export default function HomeScreen() {
   const router = useRouter();
-  const activeEvent = useAppStore((state) => state.activeEvent);
-  const delegates = useAppStore((state) => state.delegates);
-  const suppliers = useAppStore((state) => state.suppliers);
-  const speakers = useAppStore((state) => state.speakers);
-  const panels = useAppStore((state) => state.panels);
-  const agenda = useAppStore((state) => state.agenda);
-  const appointments = useAppStore((state) => state.appointments);
 
   const CARDS = [
     {
       title: "Delegates",
       icon: "people-outline",
       route: "/(main)/delegates",
-      subtitle: delegates.length + " registered",
     },
     {
       title: "Partners",
       icon: "business-outline",
       route: "/(main)/suppliers",
-      subtitle: suppliers.length + " companies",
     },
     {
       title: "Agenda",
       icon: "list-outline",
       route: "/(main)/agenda",
-      subtitle: agenda.length + " items",
     },
     {
       title: "Meeting Schedule",
       icon: "calendar-outline",
       route: "/(main)/schedule",
-      subtitle: appointments.length + " meetings set",
     },
     {
       title: "Speakers",
       icon: "mic-outline",
       route: "/(main)/speakers",
-      subtitle: speakers.length + " speakers",
     },
     {
-      title: "Panels",
-      icon: "easel-outline",
+      title: "Dental Groups",
+      icon: "tooth-outline",
+      iconSet: "material",
       route: "/(main)/panel",
-      subtitle: panels.length + " panels",
     },
   ];
 
@@ -79,7 +66,7 @@ export default function HomeScreen() {
           <Text style={styles.heroTitle}>DENTAL LEADERS SUMMIT</Text>
           <View style={styles.goldDivider} />
           <Text style={styles.heroTagline}>
-            Connecting the Leaders Shaping the Future of Group Dentistry
+            {"Connecting the Leaders Shaping the\nFuture of Group Dentistry"}
           </Text>
 
           <View style={styles.metaRow}>
@@ -100,9 +87,7 @@ export default function HomeScreen() {
                 size={14}
                 color={colors.gold}
               />
-              <Text style={styles.metaText}>
-                {activeEvent?.date?.toUpperCase() || "4 FEBRUARY 2027"}
-              </Text>
+              <Text style={styles.metaText}>4 FEBRUARY 2027</Text>
             </View>
           </View>
         </View>
@@ -116,15 +101,23 @@ export default function HomeScreen() {
                 activeOpacity={0.85}
                 onPress={() => router.push(card.route)}
               >
-                <Ionicons
-                  name={card.icon}
-                  size={36}
-                  color={colors.navy}
-                  style={styles.cardIcon}
-                />
+                {card.iconSet === "material" ? (
+                  <MaterialCommunityIcons
+                    name={card.icon}
+                    size={30}
+                    color={colors.navy}
+                    style={styles.cardIcon}
+                  />
+                ) : (
+                  <Ionicons
+                    name={card.icon}
+                    size={30}
+                    color={colors.navy}
+                    style={styles.cardIcon}
+                  />
+                )}
                 <View style={styles.cardUnderline} />
                 <Text style={styles.cardTitle}>{card.title}</Text>
-                <Text style={styles.cardSubtitle}>{card.subtitle}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -209,13 +202,13 @@ const styles = StyleSheet.create({
   },
   card: {
     width: CARD_WIDTH,
-    borderRadius: 16,
-    padding: 20,
+    borderRadius: 14,
+    padding: 14,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: "center",
-    minHeight: 130,
+    minHeight: 112,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.06,
@@ -223,13 +216,13 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   cardIcon: {
-    marginBottom: 8,
+    marginBottom: 6,
   },
   cardUnderline: {
     height: 2,
-    width: 32,
+    width: 28,
     backgroundColor: colors.gold,
-    marginBottom: 10,
+    marginBottom: 8,
   },
   cardTitle: {
     fontSize: typography.sm,

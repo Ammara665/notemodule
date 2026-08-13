@@ -7,10 +7,19 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../constants/colors";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
-const HEADER_HEIGHT = 230;
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+
+function getHeaderHeight(insetsTop) {
+  // Scale with screen width so logo + text fit; clamp for small/large phones
+  const fromWidth = SCREEN_WIDTH * 0.52;
+  const fromHeight = SCREEN_HEIGHT * 0.22;
+  const base = Math.min(fromWidth, fromHeight);
+  const clamped = Math.min(Math.max(base, 150), 240);
+  return Math.round(clamped + insetsTop);
+}
 
 export default function AppHeader({
   showBack,
@@ -19,17 +28,20 @@ export default function AppHeader({
   isAdminActive,
   onEditPress,
 }) {
+  const insets = useSafeAreaInsets();
+  const headerHeight = getHeaderHeight(insets.top);
+
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { height: headerHeight }]}>
       <StatusBar hidden />
 
       <Image
         source={require("../../assets/trans.logo.png")}
-        style={styles.logo}
-        resizeMode="cover"
+        style={[styles.logo, { height: headerHeight }]}
+        resizeMode="contain"
       />
 
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { paddingTop: Math.max(insets.top, 8) }]}>
         <View style={styles.side}>
           {showBack ? (
             <TouchableOpacity
@@ -73,13 +85,11 @@ export default function AppHeader({
 const styles = StyleSheet.create({
   container: {
     width: SCREEN_WIDTH,
-    height: HEADER_HEIGHT,
     backgroundColor: colors.navyDark,
     overflow: "hidden",
   },
   logo: {
     width: SCREEN_WIDTH,
-    height: HEADER_HEIGHT,
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
@@ -87,7 +97,6 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     justifyContent: "space-between",
     paddingHorizontal: 12,
-    paddingTop: 12,
   },
   side: {
     width: 40,

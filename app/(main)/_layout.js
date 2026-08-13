@@ -1,7 +1,8 @@
 import { useEffect } from "react";
-import { Text, View } from "react-native";
+import { Text, View, Platform } from "react-native";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import PinModal from "../../src/components/PinModal";
 import useAppStore from "../../src/store/useAppStore";
 import { colors } from "../../src/constants/colors";
@@ -32,6 +33,7 @@ function TabLabel({ focused, children }) {
 }
 
 export default function MainLayout() {
+  const insets = useSafeAreaInsets();
   const activeEvent = useAppStore((state) => state.activeEvent);
   const setDelegates = useAppStore((state) => state.setDelegates);
   const setSuppliers = useAppStore((state) => state.setSuppliers);
@@ -43,6 +45,11 @@ export default function MainLayout() {
   const activePinTab = useAppStore((state) => state.activePinTab);
   const closePinModal = useAppStore((state) => state.closePinModal);
   const unlockAdminForTab = useAppStore((state) => state.unlockAdminForTab);
+
+  // Keep tab bar above Android system nav / gesture bar
+  const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
+  const tabBarPaddingBottom = bottomInset > 0 ? bottomInset : 6;
+  const tabBarHeight = 52 + tabBarPaddingBottom;
 
   // Keep Firestore listeners alive for the whole main app session.
   // Splash used to start them then unsubscribe on unmount, which left the store stale.
@@ -76,6 +83,7 @@ export default function MainLayout() {
   return (
     <View style={{ flex: 1 }}>
       <Tabs
+        safeAreaInsets={{ bottom: 0 }}
         screenOptions={{
           headerShown: false,
           tabBarActiveTintColor: colors.gold,
@@ -85,9 +93,9 @@ export default function MainLayout() {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
             borderTopWidth: 1,
-            paddingBottom: 6,
+            paddingBottom: tabBarPaddingBottom,
             paddingTop: 4,
-            height: 60,
+            height: tabBarHeight,
             elevation: 0,
             shadowOpacity: 0,
           },

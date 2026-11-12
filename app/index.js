@@ -58,7 +58,14 @@ export default function AppSplashScreen() {
     >
       <View style={styles.content}>
         <View style={styles.line} />
-        <Text style={styles.title}>DLS Connect</Text>
+        <Text
+          style={styles.title}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
+          DLS Connect
+        </Text>
         <Text style={styles.subtitle}>Dental Leaders Summit</Text>
         <Text style={styles.tagline}>Lead · Connect · Grow</Text>
         <View style={styles.line} />

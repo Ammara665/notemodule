@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   StyleSheet,
   Alert,
+  Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,6 +15,7 @@ import { useRouter } from "expo-router";
 import AppHeader from "../../src/components/AppHeader";
 import PinModal from "../../src/components/PinModal";
 import AgendaModal from "../../src/components/AgendaModal";
+import SessionSpeakersModal from "../../src/components/SessionSpeakersModal";
 import useAppStore from "../../src/store/useAppStore";
 import {
   listenToAgenda,
@@ -35,12 +37,23 @@ function getTypeStyle(type) {
   return { bg: colors.surfaceWarm, text: colors.textMuted, label: "Break" };
 }
 
+function isContentSession(item) {
+  const type = String(item?.type || "").toLowerCase();
+  const title = String(item?.title || "").toLowerCase();
+  return type === "session" || title.includes("content session");
+}
+
+function isSpeakerDelegate(delegate) {
+  return delegate.isSpeaker === true || delegate.isSpeaker === "true";
+}
+
 export default function AgendaScreen() {
   const router = useRouter();
   const {
     activeEvent,
     agenda,
     setAgenda,
+    delegates,
     isAdminAgenda,
     setAdminAgenda,
   } = useAppStore();
@@ -48,7 +61,23 @@ export default function AgendaScreen() {
   const [loading, setLoading] = useState(true);
   const [pinModalVisible, setPinModalVisible] = useState(false);
   const [agendaModalVisible, setAgendaModalVisible] = useState(false);
+  const [speakerModalVisible, setSpeakerModalVisible] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
+
+  function getSessionSpeakers(item) {
+    const ids = item.speakerIds || [];
+    const live = ids
+      .map((id) => delegates.find((d) => d.id === id && isSpeakerDelegate(d)))
+      .filter(Boolean);
+    if (live.length > 0) return live;
+
+    return (item.speakers || []).map((speaker) => ({
+      id: speaker.id,
+      name: speaker.name,
+      photo: speaker.photo,
+      jobTitle: speaker.jobTitle,
+    }));
+  }
 
   function handleEditPress() {
     if (isAdminAgenda) {
@@ -138,9 +167,24 @@ export default function AgendaScreen() {
               contentContainerStyle={styles.listContent}
               renderItem={({ item }) => {
                 const typeStyle = getTypeStyle(item.type);
+                const sessionItem = isContentSession(item);
+                const sessionSpeakers = sessionItem
+                  ? getSessionSpeakers(item)
+                  : [];
 
                 return (
                   <View style={styles.card}>
+                    <TouchableOpacity
+                      activeOpacity={
+                        isAdminAgenda && sessionItem ? 0.85 : 1
+                      }
+                      onPress={() => {
+                        if (!isAdminAgenda || !sessionItem) return;
+                        setSelectedItem(item);
+                        setSpeakerModalVisible(true);
+                      }}
+                      disabled={!isAdminAgenda || !sessionItem}
+                    >
                     <View style={styles.cardTop}>
                       <View style={styles.goldBar} />
                       <View style={styles.cardBody}>
@@ -179,8 +223,47 @@ export default function AgendaScreen() {
                             {item.description}
                           </Text>
                         ) : null}
+
+                        {sessionSpeakers.length > 0 ? (
+                          <View style={styles.speakersWrap}>
+                            {sessionSpeakers.map((speaker) => (
+                              <View key={speaker.id} style={styles.speakerRow}>
+                                {speaker.photo ? (
+                                  <Image
+                                    source={{ uri: speaker.photo }}
+                                    style={styles.speakerAvatar}
+                                    resizeMode="cover"
+                                  />
+                                ) : (
+                                  <View style={styles.speakerAvatarFallback}>
+                                    <Text style={styles.speakerLetter}>
+                                      {(speaker.name || "?")
+                                        .charAt(0)
+                                        .toUpperCase()}
+                                    </Text>
+                                  </View>
+                                )}
+                                <View style={styles.speakerInfo}>
+                                  <Text style={styles.speakerName}>
+                                    {speaker.name}
+                                  </Text>
+                                  {speaker.jobTitle ? (
+                                    <Text style={styles.speakerJob}>
+                                      {speaker.jobTitle}
+                                    </Text>
+                                  ) : null}
+                                </View>
+                              </View>
+                            ))}
+                          </View>
+                        ) : isAdminAgenda && sessionItem ? (
+                          <Text style={styles.assignHint}>
+                            Tap to assign speakers
+                          </Text>
+                        ) : null}
                       </View>
                     </View>
+                    </TouchableOpacity>
 
                     {isAdminAgenda ? (
                       <View style={styles.adminRow}>
@@ -236,6 +319,15 @@ export default function AgendaScreen() {
           setSelectedItem(null);
         }}
         item={selectedItem}
+      />
+
+      <SessionSpeakersModal
+        visible={speakerModalVisible}
+        onClose={() => {
+          setSpeakerModalVisible(false);
+          setSelectedItem(null);
+        }}
+        session={selectedItem}
       />
     </SafeAreaView>
   );
@@ -333,6 +425,60 @@ const styles = StyleSheet.create({
     fontSize: typography.sm,
     color: colors.textSecondary,
     lineHeight: 20,
+  },
+  speakersWrap: {
+    marginTop: 12,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  speakerRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    flexGrow: 1,
+    flexBasis: "46%",
+    maxWidth: "48%",
+  },
+  speakerAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+  },
+  speakerAvatarFallback: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    backgroundColor: colors.surfaceWarm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  speakerLetter: {
+    fontSize: typography.sm,
+    fontWeight: typography.bold,
+    color: colors.textSecondary,
+  },
+  speakerInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  speakerName: {
+    fontSize: typography.sm,
+    fontWeight: typography.bold,
+    color: colors.primary,
+    flexShrink: 1,
+  },
+  speakerJob: {
+    fontSize: typography.xs,
+    color: colors.textSecondary,
+    marginTop: 1,
+    flexShrink: 1,
+  },
+  assignHint: {
+    marginTop: 10,
+    fontSize: typography.xs,
+    color: colors.gold,
+    fontWeight: typography.semibold,
   },
   adminRow: {
     flexDirection: "row",

@@ -15,14 +15,20 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   createAppointment,
   updateAppointment,
-  assignDentalGroupSlot,
-  clearDentalGroupSlot,
-  deleteAppointment,
 } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
-import { MEETING_SLOTS } from "../constants/meetingSlots";
+import {
+  MEETING_SLOTS,
+  toSlotNumber,
+  sameSlot,
+  canonicalSlot,
+} from "../constants/meetingSlots";
+import {
+  getSupplierLogoResizeMode,
+  getSupplierLogoSource,
+} from "../constants/headlinePartner";
 
 export default function AppointmentModal({
   visible,
@@ -31,7 +37,6 @@ export default function AppointmentModal({
 }) {
   const activeEvent = useAppStore((state) => state.activeEvent);
   const delegates = useAppStore((state) => state.delegates);
-  const speakers = useAppStore((state) => state.speakers);
   const suppliers = useAppStore((state) => state.suppliers);
   const dentalGroups = useAppStore((state) => state.dentalGroups);
   const appointments = useAppStore((state) => state.appointments);
@@ -66,60 +71,63 @@ export default function AppointmentModal({
               name: appointment.supplierName || "Unknown partner",
               slots: MEETING_SLOTS.map((s) => ({
                 ...s,
-                delegateId:
-                  s.slotNumber === appointment.slotNumber
-                    ? appointment.personId || appointment.delegateId
-                    : null,
-                delegateName:
-                  s.slotNumber === appointment.slotNumber
-                    ? appointment.personName || appointment.delegateName
-                    : null,
+                delegateId: sameSlot(
+                  s.slotNumber,
+                  s.slotTime,
+                  appointment.slotNumber,
+                  appointment.slotTime
+                )
+                  ? appointment.personId || appointment.delegateId
+                  : null,
+                delegateName: sameSlot(
+                  s.slotNumber,
+                  s.slotTime,
+                  appointment.slotNumber,
+                  appointment.slotTime
+                )
+                  ? appointment.personName || appointment.delegateName
+                  : null,
               })),
             }
           : null);
 
-      const slotNumber = appointment.slotNumber;
-      const slotFromSupplier = (supplier?.slots || []).find(
-        (s) => s.slotNumber === slotNumber
+      const slotFromSupplier = (supplier?.slots || []).find((s) =>
+        sameSlot(
+          s.slotNumber,
+          s.slotTime,
+          appointment.slotNumber,
+          appointment.slotTime,
+          supplier?.slots
+        )
       );
-      const slot =
+      const slot = canonicalSlot(
         slotFromSupplier ||
-        MEETING_SLOTS.find((s) => s.slotNumber === slotNumber) ||
-        null;
+          MEETING_SLOTS.find(
+            (s) =>
+              toSlotNumber(appointment.slotNumber, appointment.slotTime) ===
+              s.slotNumber
+          ) ||
+          null,
+        supplier?.slots
+      );
 
       let party = null;
-      if (appointment.dentalGroupId) {
-        const group = dentalGroups.find(
-          (g) => g.id === appointment.dentalGroupId
-        );
-        const members = delegates.filter(
-          (d) =>
-            d.dentalGroupId === appointment.dentalGroupId ||
-            (group?.memberIds || []).includes(d.id)
-        );
+      const personId = appointment.personId || appointment.delegateId;
+      if (personId) {
+        const found = delegates.find((d) => d.id === personId);
+        const isSpeaker =
+          found?.isSpeaker === true ||
+          found?.isSpeaker === "true" ||
+          appointment.personType === "speaker";
         party = {
-          itemType: "dentalGroup",
-          id: appointment.dentalGroupId,
-          name:
-            appointment.dentalGroupName ||
-            group?.name ||
-            appointment.personOrganisation ||
-            "Dental Group",
-          logo: group?.logo || "",
-          location: group?.location || "",
-          members,
-        };
-      } else if (appointment.personType === "speaker") {
-        const personId = appointment.personId || appointment.delegateId;
-        const found = speakers.find((s) => s.id === personId);
-        party = {
-          itemType: "speaker",
-          personType: "speaker",
+          itemType: "delegate",
           id: personId,
-          name: found?.name || appointment.personName || "Speaker",
+          name: found?.name || appointment.personName || "Delegate",
           photo: found?.photo || "",
           jobTitle: found?.jobTitle || "",
-          organisation: found?.organisation || "",
+          organisation: found?.organisation || appointment.dentalGroupName || "",
+          dentalGroupId: found?.dentalGroupId || appointment.dentalGroupId || null,
+          isSpeaker,
           totalMeetings: found?.totalMeetings ?? 0,
         };
       }
@@ -157,51 +165,53 @@ export default function AppointmentModal({
           (isEditing &&
             appointment &&
             selectedSupplier.id === appointment.supplierId &&
-            slot.slotNumber === appointment.slotNumber)
+            sameSlot(
+              slot.slotNumber,
+              slot.slotTime,
+              appointment.slotNumber,
+              appointment.slotTime,
+              selectedSupplier.slots
+            ))
       )
     : [];
 
   const availableParties = useMemo(() => {
-    if (!selectedSlot) return [];
+    if (!selectedSlot || !selectedSupplier) return [];
 
-    const groups = dentalGroups
-      .map((group) => {
-        const members = delegates.filter(
-          (d) =>
-            d.dentalGroupId === group.id ||
-            (group.memberIds || []).includes(d.id)
-        );
-        return {
-          itemType: "dentalGroup",
-          id: group.id,
-          name: group.name,
-          logo: group.logo || "",
-          location: group.location || "",
-          members,
-        };
-      })
-      .filter((group) => {
-        if (!group.members.length) return false;
-        const busy = appointments.some((a) => {
-          // Ignore the meeting currently being edited
-          if (
-            isEditing &&
-            appointment?.dentalGroupId &&
-            a.dentalGroupId === appointment.dentalGroupId &&
-            a.slotNumber === appointment.slotNumber
-          ) {
-            return false;
-          }
-          return (
-            a.dentalGroupId === group.id &&
-            a.slotNumber === selectedSlot.slotNumber
-          );
-        });
-        return !busy;
-      });
+    const occupying = appointments.filter((a) => {
+      if (isEditing && appointment && a.id === appointment.id) return false;
+      return (
+        a.supplierId === selectedSupplier.id &&
+        !a.isBreak &&
+        sameSlot(
+          a.slotNumber,
+          a.slotTime,
+          selectedSlot.slotNumber,
+          selectedSlot.slotTime
+        )
+      );
+    });
 
-    const freeSpeakers = speakers
+    const occupyingGroupIds = [
+      ...new Set(occupying.map((a) => a.dentalGroupId).filter(Boolean)),
+    ];
+    const lockedToGroup =
+      occupying.length > 0 &&
+      occupying.every((a) => a.dentalGroupId) &&
+      occupyingGroupIds.length === 1
+        ? occupyingGroupIds[0]
+        : occupying.length > 0
+          ? "LOCKED"
+          : null;
+
+    if (lockedToGroup === "LOCKED") return [];
+
+    return delegates
       .filter((person) => {
+        if (lockedToGroup && person.dentalGroupId !== lockedToGroup) {
+          const group = dentalGroups.find((g) => g.id === lockedToGroup);
+          if (!(group?.memberIds || []).includes(person.id)) return false;
+        }
         const busy = appointments.some((a) => {
           if (isEditing && appointment && a.id === appointment.id) {
             return false;
@@ -209,23 +219,27 @@ export default function AppointmentModal({
           const aPersonId = a.personId || a.delegateId;
           return (
             aPersonId === person.id &&
-            a.slotNumber === selectedSlot.slotNumber
+            sameSlot(
+              a.slotNumber,
+              a.slotTime,
+              selectedSlot.slotNumber,
+              selectedSlot.slotTime
+            )
           );
         });
         return !busy;
       })
-      .map((s) => ({
-        ...s,
-        itemType: "speaker",
-        personType: "speaker",
+      .map((person) => ({
+        ...person,
+        itemType: "delegate",
+        isSpeaker:
+          person.isSpeaker === true || person.isSpeaker === "true",
       }));
-
-    return [...groups, ...freeSpeakers];
   }, [
     selectedSlot,
-    dentalGroups,
+    selectedSupplier,
     delegates,
-    speakers,
+    dentalGroups,
     appointments,
     isEditing,
     appointment,
@@ -241,7 +255,7 @@ export default function AppointmentModal({
 
   async function saveMeeting(party) {
     const supplier = selectedSupplier;
-    const slot = selectedSlot;
+    const slot = canonicalSlot(selectedSlot, selectedSupplier?.slots);
     if (!supplier || !slot || !party || loading) {
       return;
     }
@@ -249,59 +263,31 @@ export default function AppointmentModal({
     setSelectedParty(party);
     setLoading(true);
     try {
-      // Clear previous booking when editing, then create the new one
-      if (isEditing && appointment) {
-        if (appointment.dentalGroupId) {
-          await clearDentalGroupSlot({
-            dentalGroupId: appointment.dentalGroupId,
-            slotNumber: appointment.slotNumber,
-            appointments,
-          });
-        } else if (party.itemType === "dentalGroup") {
-          await deleteAppointment(appointment);
-        }
-      }
+      const isSpeaker =
+        party.isSpeaker === true || party.isSpeaker === "true";
+      const group =
+        dentalGroups.find((g) => g.id === party.dentalGroupId) ||
+        dentalGroups.find((g) => (g.memberIds || []).includes(party.id));
+      const payload = {
+        personId: party.id,
+        personName: party.name,
+        personType: isSpeaker && !group ? "speaker" : "delegate",
+        personOrganisation: group?.name || party.organisation || "",
+        delegateId: party.id,
+        delegateName: party.name,
+        supplierId: supplier.id,
+        supplierName: supplier.name,
+        eventId: activeEvent.id,
+        slotNumber: slot.slotNumber,
+        slotTime: slot.slotTime,
+        dentalGroupId: group?.id || party.dentalGroupId || null,
+        dentalGroupName: group?.name || "",
+      };
 
-      if (party.itemType === "dentalGroup") {
-        await assignDentalGroupSlot({
-          eventId: activeEvent.id,
-          dentalGroupId: party.id,
-          dentalGroupName: party.name,
-          members: party.members,
-          slotNumber: slot.slotNumber,
-          slotTime: slot.slotTime,
-          isBreak: false,
-          supplierId: supplier.id,
-          supplierName: supplier.name,
-        });
-      } else if (isEditing && appointment && !appointment.dentalGroupId) {
-        await updateAppointment(appointment, {
-          personId: party.id,
-          personName: party.name,
-          personType: "speaker",
-          personOrganisation: party.organisation || "",
-          delegateId: party.id,
-          delegateName: party.name,
-          supplierId: supplier.id,
-          supplierName: supplier.name,
-          eventId: activeEvent.id,
-          slotNumber: slot.slotNumber,
-          slotTime: slot.slotTime,
-        });
+      if (isEditing && appointment) {
+        await updateAppointment(appointment, payload);
       } else {
-        await createAppointment({
-          personId: party.id,
-          personName: party.name,
-          personType: "speaker",
-          personOrganisation: party.organisation || "",
-          delegateId: party.id,
-          delegateName: party.name,
-          supplierId: supplier.id,
-          supplierName: supplier.name,
-          eventId: activeEvent.id,
-          slotNumber: slot.slotNumber,
-          slotTime: slot.slotTime,
-        });
+        await createAppointment(payload);
       }
 
       setLoading(false);
@@ -324,9 +310,7 @@ export default function AppointmentModal({
   function getStepTitle() {
     if (step === 1) return isEditing ? "Edit Partner" : "Select Partner";
     if (step === 2) return isEditing ? "Edit Time Slot" : "Select Time Slot";
-    return isEditing
-      ? "Edit Dental Group or Speaker"
-      : "Select Dental Group or Speaker";
+    return isEditing ? "Edit Delegate" : "Select Delegate";
   }
 
   function isPartySelected(item) {
@@ -361,8 +345,12 @@ export default function AppointmentModal({
               }}
               activeOpacity={0.8}
             >
-              {supplier.logo ? (
-                <Image source={{ uri: supplier.logo }} style={styles.logo} />
+              {getSupplierLogoSource(supplier) ? (
+                <Image
+                  source={getSupplierLogoSource(supplier)}
+                  style={styles.logo}
+                  resizeMode={getSupplierLogoResizeMode(supplier)}
+                />
               ) : (
                 <View style={styles.logoFallback}>
                   <Text style={styles.logoLetter}>
@@ -404,8 +392,19 @@ export default function AppointmentModal({
         data={availableSlots}
         keyExtractor={(item) => String(item.slotNumber)}
         showsVerticalScrollIndicator={false}
-        renderItem={({ item: slot }) => {
-          const selected = selectedSlot?.slotNumber === slot.slotNumber;
+        renderItem={({ item: slot, index }) => {
+          const meetingNumber =
+            toSlotNumber(slot.slotNumber, slot.slotTime, selectedSupplier?.slots) ||
+            index + 1;
+          const selected =
+            selectedSlot &&
+            sameSlot(
+              selectedSlot.slotNumber,
+              selectedSlot.slotTime,
+              slot.slotNumber,
+              slot.slotTime,
+              selectedSupplier?.slots
+            );
 
           return (
             <TouchableOpacity
@@ -414,7 +413,7 @@ export default function AppointmentModal({
                 selected ? styles.listCardSelected : styles.listCardDefault,
               ]}
               onPress={() => {
-                setSelectedSlot(slot);
+                setSelectedSlot(canonicalSlot(slot, selectedSupplier?.slots));
                 setSelectedParty(null);
                 setStep(3);
               }}
@@ -423,7 +422,7 @@ export default function AppointmentModal({
               <View style={styles.slotGoldBar} />
               <View>
                 <Text style={styles.slotTitle}>
-                  {"Meeting " + slot.slotNumber}
+                  {"Meeting " + meetingNumber}
                 </Text>
                 <Text style={styles.slotTime}>{slot.slotTime}</Text>
               </View>
@@ -446,10 +445,10 @@ export default function AppointmentModal({
           <View style={styles.emptyState}>
             <Ionicons name="people-outline" size={40} color={colors.border} />
             <Text style={styles.emptyTitle}>
-              No dental groups or speakers available for this slot
+              No delegates available for this slot
             </Text>
             <Text style={styles.emptySubtitle}>
-              All dental groups are busy at this time
+              All delegates are busy at this time
             </Text>
             <TouchableOpacity onPress={() => setStep(2)} activeOpacity={0.7}>
               <Text style={styles.linkButton}>Choose Different Slot</Text>
@@ -464,14 +463,18 @@ export default function AppointmentModal({
               contentContainerStyle={{ paddingBottom: 12 }}
               renderItem={({ item }) => {
                 const selected = isPartySelected(item);
-                const isGroup = item.itemType === "dentalGroup";
-                const imageUri = item.logo || item.photo;
+                const isSpeaker =
+                  item.isSpeaker === true || item.isSpeaker === "true";
+                const group = dentalGroups.find(
+                  (g) =>
+                    g.id === item.dentalGroupId ||
+                    (g.memberIds || []).includes(item.id)
+                );
 
                 return (
                   <TouchableOpacity
                     style={[
                       styles.listCard,
-                      styles.listCardColumn,
                       selected
                         ? styles.listCardSelected
                         : styles.listCardDefault,
@@ -480,72 +483,38 @@ export default function AppointmentModal({
                     activeOpacity={0.8}
                     disabled={loading}
                   >
-                    <View style={styles.listCardTop}>
-                      {imageUri ? (
-                        <Image
-                          source={{ uri: imageUri }}
-                          style={isGroup ? styles.logo : styles.avatar}
-                        />
-                      ) : (
-                        <View
-                          style={
-                            isGroup ? styles.logoFallback : styles.avatarFallback
-                          }
-                        >
-                          <Text
-                            style={
-                              isGroup ? styles.logoLetter : styles.avatarLetter
-                            }
-                          >
-                            {(item.name || "?").charAt(0).toUpperCase()}
-                          </Text>
-                        </View>
-                      )}
-                      <View style={styles.cardInfo}>
+                    {item.photo ? (
+                      <Image
+                        source={{ uri: item.photo }}
+                        style={styles.avatar}
+                      />
+                    ) : (
+                      <View style={styles.avatarFallback}>
+                        <Text style={styles.avatarLetter}>
+                          {(item.name || "?").charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                    )}
+                    <View style={styles.cardInfo}>
+                      <View style={styles.nameRow}>
                         <Text style={styles.cardName}>{item.name}</Text>
-                        {isGroup && item.location ? (
-                          <Text style={styles.organisation}>
-                            {item.location}
-                          </Text>
-                        ) : null}
-                        {!isGroup && item.jobTitle ? (
-                          <Text style={styles.jobTitle}>{item.jobTitle}</Text>
-                        ) : null}
-                        {!isGroup && item.organisation ? (
-                          <Text style={styles.organisation}>
-                            {item.organisation}
-                          </Text>
+                        {isSpeaker ? (
+                          <View style={styles.typeTagSpeaker}>
+                            <Text style={styles.typeTagSpeakerText}>
+                              Speaker
+                            </Text>
+                          </View>
                         ) : null}
                       </View>
-                      <View
-                        style={
-                          isGroup ? styles.typeTagGroup : styles.typeTagSpeaker
-                        }
-                      >
-                        <Text
-                          style={
-                            isGroup
-                              ? styles.typeTagGroupText
-                              : styles.typeTagSpeakerText
-                          }
-                        >
-                          {isGroup ? "Dental Group" : "Speaker"}
+                      {item.jobTitle ? (
+                        <Text style={styles.jobTitle}>{item.jobTitle}</Text>
+                      ) : null}
+                      {group?.name || item.organisation ? (
+                        <Text style={styles.organisation}>
+                          {group?.name || item.organisation}
                         </Text>
-                      </View>
+                      ) : null}
                     </View>
-
-                    {isGroup ? (
-                      <View style={styles.nestedBlock}>
-                        <Text style={styles.nestedLabel}>
-                          {"Delegates (" + (item.members?.length || 0) + ")"}
-                        </Text>
-                        {(item.members || []).map((member) => (
-                          <Text key={member.id} style={styles.nestedName}>
-                            {"· " + (member.name || "Delegate")}
-                          </Text>
-                        ))}
-                      </View>
-                    ) : null}
                   </TouchableOpacity>
                 );
               }}
@@ -749,10 +718,17 @@ const styles = StyleSheet.create({
   cardInfo: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
   cardName: {
     fontSize: typography.md,
     fontWeight: typography.bold,
     color: colors.textPrimary,
+    flexShrink: 1,
   },
   cardCategory: {
     fontSize: typography.xs,

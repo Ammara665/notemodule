@@ -11,21 +11,20 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import useAppStore from "../../src/store/useAppStore";
-import {
-  deleteAppointment,
-  clearDentalGroupSlot,
-} from "../../src/firebase/firestoreService";
+import { deleteAppointment } from "../../src/firebase/firestoreService";
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 import AppointmentModal from "../../src/components/AppointmentModal";
 import AppHeader from "../../src/components/AppHeader";
-import { MEETING_SLOTS } from "../../src/constants/meetingSlots";
+import {
+  MEETING_SLOTS,
+  toSlotNumber,
+} from "../../src/constants/meetingSlots";
 
 export default function ScheduleScreen() {
   const router = useRouter();
   const appointments = useAppStore((state) => state.appointments);
   const dentalGroups = useAppStore((state) => state.dentalGroups);
-  const delegates = useAppStore((state) => state.delegates);
   const isAdminSchedule = useAppStore((state) => state.isAdminSchedule);
   const requestAdminToggle = useAppStore((state) => state.requestAdminToggle);
   const [appointmentModalVisible, setAppointmentModalVisible] = useState(false);
@@ -44,82 +43,24 @@ export default function ScheduleScreen() {
     );
   }
 
-  function getNestedDelegateNames(groupAppointments, dentalGroupId) {
-    const namesFromAppts = groupAppointments
-      .map((a) => a.personName || a.delegateName)
-      .filter(Boolean);
-
-    if (namesFromAppts.length > 0) {
-      return [...new Set(namesFromAppts)];
-    }
-
-    if (!dentalGroupId) return [];
-
-    const group = dentalGroups.find((g) => g.id === dentalGroupId);
-    const memberIds = group?.memberIds || [];
-    return delegates
-      .filter(
-        (d) =>
-          d.dentalGroupId === dentalGroupId || memberIds.includes(d.id)
-      )
-      .map((d) => d.name)
-      .filter(Boolean);
-  }
-
-  // One card per dental-group meeting / break / speaker booking (not per nested delegate)
+  // One card per meeting (one delegate or speaker to one partner)
   const entriesBySlot = useMemo(() => {
     const map = {};
     for (const slot of MEETING_SLOTS) {
       map[slot.slotNumber] = [];
     }
 
-    const dentalGroupBuckets = {};
-    const otherEntries = [];
-
     for (const appointment of appointments || []) {
-      const slotNumber = appointment.slotNumber;
+      const slotNumber = toSlotNumber(
+        appointment.slotNumber,
+        appointment.slotTime
+      );
       if (!map[slotNumber]) continue;
 
-      if (
-        appointment.personType !== "speaker" &&
-        appointment.dentalGroupId
-      ) {
-        const key = appointment.dentalGroupId + "::" + slotNumber;
-        if (!dentalGroupBuckets[key]) {
-          dentalGroupBuckets[key] = [];
-        }
-        dentalGroupBuckets[key].push(appointment);
-        continue;
-      }
-
-      otherEntries.push(appointment);
-    }
-
-    for (const key of Object.keys(dentalGroupBuckets)) {
-      const groupAppts = dentalGroupBuckets[key];
-      const sample = groupAppts[0];
-      map[sample.slotNumber].push({
-        id: "group-" + sample.dentalGroupId + "-" + sample.slotNumber,
-        kind: "dentalGroup",
-        sample,
-        groupAppointments: groupAppts,
-        supplierName: sample.isBreak ? "Break" : sample.supplierName || "—",
-        dentalGroupName: getDentalGroupName(sample),
-        dentalGroupId: sample.dentalGroupId,
-        delegateNames: getNestedDelegateNames(
-          groupAppts,
-          sample.dentalGroupId
-        ),
-        speakerName: "—",
-        isBreak: !!sample.isBreak,
-      });
-    }
-
-    for (const appointment of otherEntries) {
       const isSpeaker = appointment.personType === "speaker";
-      map[appointment.slotNumber].push({
+      map[slotNumber].push({
         id: appointment.id,
-        kind: isSpeaker ? "speaker" : "legacy",
+        kind: isSpeaker ? "speaker" : "delegate",
         sample: appointment,
         groupAppointments: [appointment],
         supplierName: appointment.isBreak
@@ -127,42 +68,26 @@ export default function ScheduleScreen() {
           : appointment.supplierName || "—",
         dentalGroupName: isSpeaker ? "—" : getDentalGroupName(appointment),
         dentalGroupId: appointment.dentalGroupId || null,
-        delegateNames: isSpeaker
-          ? []
-          : [
-              appointment.personName ||
-                appointment.delegateName ||
-                "",
-            ].filter(Boolean),
-        speakerName: isSpeaker
-          ? appointment.personName || "—"
-          : "—",
+        delegateNames: [
+          appointment.personName || appointment.delegateName || "",
+        ].filter(Boolean),
+        speakerName: isSpeaker ? appointment.personName || "—" : "—",
         isBreak: !!appointment.isBreak,
       });
     }
 
     return map;
-  }, [appointments, dentalGroups, delegates]);
+  }, [appointments, dentalGroups]);
 
   function handleDeleteEntry(entry) {
     const label =
-      entry.kind === "dentalGroup"
-        ? entry.dentalGroupName
-        : entry.kind === "speaker"
-          ? entry.speakerName
-          : entry.delegateNames[0] || "this meeting";
+      entry.kind === "speaker"
+        ? entry.speakerName
+        : entry.delegateNames[0] || "this meeting";
 
     Alert.alert(
       entry.isBreak ? "Remove Break" : "Remove Meeting",
-      entry.kind === "dentalGroup"
-        ? (entry.isBreak ? "Clear break for " : "Remove meeting for ") +
-            entry.dentalGroupName +
-            " (all nested delegates)?"
-        : "Remove meeting between " +
-            entry.supplierName +
-            " and " +
-            label +
-            "?",
+      "Remove meeting between " + entry.supplierName + " and " + label + "?",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -170,15 +95,7 @@ export default function ScheduleScreen() {
           style: "destructive",
           onPress: async () => {
             try {
-              if (entry.kind === "dentalGroup" && entry.dentalGroupId) {
-                await clearDentalGroupSlot({
-                  dentalGroupId: entry.dentalGroupId,
-                  slotNumber: entry.sample.slotNumber,
-                  appointments,
-                });
-              } else {
-                await deleteAppointment(entry.sample);
-              }
+              await deleteAppointment(entry.sample);
             } catch (e) {
               Alert.alert("Error", e.message);
             }
@@ -221,7 +138,7 @@ export default function ScheduleScreen() {
             <Text style={styles.eventDate}>Event date: 4 February 2027</Text>
           </View>
 
-          {MEETING_SLOTS.map((slot) => {
+          {MEETING_SLOTS.map((slot, index) => {
             const entries = entriesBySlot[slot.slotNumber] || [];
 
             return (
@@ -229,7 +146,7 @@ export default function ScheduleScreen() {
                 <View style={styles.slotHeader}>
                   <View style={styles.goldBar} />
                   <Text style={styles.slotTitle}>
-                    {"Meeting " + slot.slotNumber}
+                    {"Meeting " + (index + 1)}
                   </Text>
                   <Text style={styles.slotTime}>{slot.slotTime}</Text>
                 </View>
@@ -265,14 +182,11 @@ export default function ScheduleScreen() {
                               ))}
                             </View>
                           ) : null}
-                          <Text style={styles.partyLine}>
-                            <Text style={styles.partyLabel}>Speaker: </Text>
-                            {entry.speakerName}
-                          </Text>
                         </View>
 
                         {isAdminSchedule ? (
                           <View style={styles.adminIcons}>
+                            {entry.kind === "speaker" ? (
                             <TouchableOpacity
                               onPress={() => handleEditEntry(entry)}
                               style={styles.iconButton}
@@ -284,6 +198,7 @@ export default function ScheduleScreen() {
                                 color={colors.gold}
                               />
                             </TouchableOpacity>
+                            ) : null}
                             <TouchableOpacity
                               onPress={() => handleDeleteEntry(entry)}
                               style={styles.iconButton}

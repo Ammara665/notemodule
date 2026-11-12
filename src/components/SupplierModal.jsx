@@ -1,21 +1,22 @@
-import { useState, useEffect } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { useEffect, useState } from "react";
 import {
-  View,
-  Text,
-  Modal,
-  TouchableOpacity,
-  StyleSheet,
-  Pressable,
-  TextInput,
-  ActivityIndicator,
-  Alert,
+    ActivityIndicator,
+    Alert,
+    Modal,
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
-import { Ionicons } from "@expo/vector-icons";
-import { addSupplier, updateSupplier } from "../firebase/firestoreService";
-import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { addSupplier, updateSupplier } from "../firebase/firestoreService";
+import { MEETING_SLOTS } from "../constants/meetingSlots";
+import useAppStore from "../store/useAppStore";
 import PhotoUploadField from "./PhotoUploadField";
 
 export default function SupplierModal({ visible, onClose, supplier }) {
@@ -58,7 +59,7 @@ export default function SupplierModal({ visible, onClose, supplier }) {
       if (isEditing) {
         await updateSupplier(supplier.id, data);
       } else {
-        await addSupplier(data, activeEvent.meetingSlots);
+        await addSupplier(data, MEETING_SLOTS);
       }
 
       setLoading(false);
@@ -135,6 +136,7 @@ export default function SupplierModal({ visible, onClose, supplier }) {
               onChange={setLogo}
               folder="suppliers"
               disabled={loading}
+              allowsEditing={false}
             />
 
             <TouchableOpacity

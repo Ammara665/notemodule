@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   onSnapshot,
@@ -15,8 +16,59 @@ import {
   increment,
   serverTimestamp,
 } from "firebase/firestore";
+import {
+  MEETING_SLOTS,
+  toSlotNumber,
+  sameSlot,
+  mapSupplierSlots,
+  findSupplierSlot,
+} from "../constants/meetingSlots";
 
 const mapDoc = (snap) => ({ id: snap.id, ...snap.data() });
+
+async function getSupplierSlotMeetings({
+  eventId,
+  supplierId,
+  slotNumber,
+  slotTime,
+  exceptId,
+}) {
+  if (!eventId || !supplierId) return [];
+  const q = query(
+    collection(db, "appointments"),
+    where("eventId", "==", eventId),
+    where("supplierId", "==", supplierId)
+  );
+  const snapshot = await getDocs(q);
+  return snapshot.docs
+    .map(mapDoc)
+    .filter(
+      (item) =>
+        item.id !== exceptId &&
+        !item.isBreak &&
+        sameSlot(item.slotNumber, item.slotTime, slotNumber, slotTime)
+    );
+}
+
+function sameGroupBookings(meetings, dentalGroupId) {
+  if (!dentalGroupId) return meetings.length === 0;
+  return meetings.every((item) => item.dentalGroupId === dentalGroupId);
+}
+
+async function adjustSpeakerMeetings(batch, personId, amount) {
+  if (!personId) return;
+  const delegateRef = doc(db, "delegates", personId);
+  const delegateDoc = await getDoc(delegateRef);
+  if (delegateDoc.exists()) {
+    batch.update(delegateRef, { totalMeetings: increment(amount) });
+    return;
+  }
+  const speakerRef = doc(db, "speakers", personId);
+  const speakerDoc = await getDoc(speakerRef);
+  if (speakerDoc.exists()) {
+    batch.update(speakerRef, { totalMeetings: increment(amount) });
+  }
+}
 
 // SECTION 1 — EVENTS
 
@@ -68,6 +120,14 @@ export async function verifyAdminPIN(eventId, pin) {
   }
 }
 
+export async function updateEvent(eventId, data) {
+  try {
+    await updateDoc(doc(db, "events", eventId), data);
+  } catch (error) {
+    throw new Error(error.message);
+  }
+}
+
 // SECTION 2 — DELEGATES
 
 export async function getDelegates(eventId) {
@@ -92,7 +152,10 @@ export function listenToDelegates(eventId, callback) {
     return onSnapshot(
       q,
       (snapshot) => {
-        callback(snapshot.docs.map(mapDoc));
+        const items = snapshot.docs
+          .map(mapDoc)
+          .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+        callback(items);
       },
       (error) => {
         throw new Error(error.message);
@@ -156,7 +219,10 @@ export function listenToSuppliers(eventId, callback) {
     return onSnapshot(
       q,
       (snapshot) => {
-        callback(snapshot.docs.map(mapDoc));
+        const items = snapshot.docs
+          .map(mapDoc)
+          .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+        callback(items);
       },
       (error) => {
         throw new Error(error.message);
@@ -169,12 +235,24 @@ export function listenToSuppliers(eventId, callback) {
 
 export async function addSupplier(data, meetingSlots) {
   try {
-    const slots = meetingSlots.map((slot) => ({
-      slotNumber: slot.slotNumber,
-      slotTime: slot.slotTime,
-      delegateId: null,
-      delegateName: null,
-    }));
+    const source =
+      Array.isArray(meetingSlots) && meetingSlots.length > 0
+        ? meetingSlots
+        : MEETING_SLOTS;
+    const slots = MEETING_SLOTS.map((canonical, index) => {
+      const raw =
+        source.find(
+          (slot) =>
+            toSlotNumber(slot.slotNumber, slot.slotTime, source) ===
+            canonical.slotNumber
+        ) || source[index] || {};
+      return {
+        slotNumber: canonical.slotNumber,
+        slotTime: raw.slotTime || canonical.slotTime,
+        delegateId: null,
+        delegateName: null,
+      };
+    });
     const docRef = await addDoc(collection(db, "suppliers"), {
       ...data,
       slots,
@@ -200,6 +278,50 @@ export async function deleteSupplier(supplierId) {
   } catch (error) {
     throw new Error(error.message);
   }
+}
+
+function emptyHeadlineSlots() {
+  return MEETING_SLOTS.map((slot) => ({
+    slotNumber: slot.slotNumber,
+    slotTime: slot.slotTime,
+    delegateId: null,
+    delegateName: null,
+  }));
+}
+
+export async function ensureHeadlinePartner(eventId, extras = {}) {
+  if (!eventId) return null;
+
+  const ref = doc(db, "suppliers", "headline-" + eventId);
+  const snap = await getDoc(ref);
+  const description = extras.description || "";
+
+  if (snap.exists()) {
+    const data = snap.data() || {};
+    const patch = {};
+    if (data.isHeadlinePartner !== true) patch.isHeadlinePartner = true;
+    if (!Array.isArray(data.slots) || data.slots.length === 0) {
+      patch.slots = emptyHeadlineSlots();
+    }
+    if (!data.description && description) patch.description = description;
+    if (Object.keys(patch).length > 0) {
+      await updateDoc(ref, patch);
+    }
+    return { id: snap.id, ...data, ...patch };
+  }
+
+  const payload = {
+    name: "DayDream",
+    category: "Headline Partner",
+    description,
+    logo: "",
+    isHeadlinePartner: true,
+    eventId,
+    slots: emptyHeadlineSlots(),
+    createdAt: serverTimestamp(),
+  };
+  await setDoc(ref, payload);
+  return { id: ref.id, ...payload };
 }
 
 // SECTION 4 — APPOINTMENTS
@@ -245,18 +367,21 @@ export async function createAppointment(data) {
     const personOrganisation = data.personOrganisation || "";
     const delegateId = data.delegateId || personId;
     const delegateName = data.delegateName || personName;
+    const slotNumber =
+      toSlotNumber(data.slotNumber, data.slotTime) ?? data.slotNumber;
+    const slotTime = data.slotTime;
 
     const conflictQuery = query(
       collection(db, "appointments"),
       where("eventId", "==", data.eventId),
       where("personId", "==", personId),
-      where("slotNumber", "==", data.slotNumber)
+      where("slotNumber", "==", slotNumber)
     );
     const conflictSnapshot = await getDocs(conflictQuery);
 
     if (!conflictSnapshot.empty) {
       throw new Error(
-        "CONFLICT: " + personName + " already has a meeting at " + data.slotTime
+        "CONFLICT: " + personName + " already has a meeting at " + slotTime
       );
     }
 
@@ -271,6 +396,8 @@ export async function createAppointment(data) {
       personOrganisation,
       delegateId,
       delegateName,
+      slotNumber,
+      slotTime,
       createdAt: serverTimestamp(),
     });
 
@@ -279,25 +406,39 @@ export async function createAppointment(data) {
       batch.update(delegateRef, { totalMeetings: increment(1) });
     }
     if (personType === "speaker") {
-      const speakerRef = doc(db, "speakers", personId);
-      batch.update(speakerRef, { totalMeetings: increment(1) });
+      await adjustSpeakerMeetings(batch, personId, 1);
     }
 
     if (!data.isBreak && data.supplierId) {
+      const others = await getSupplierSlotMeetings({
+        eventId: data.eventId,
+        supplierId: data.supplierId,
+        slotNumber,
+        slotTime,
+      });
+      if (
+        others.length > 0 &&
+        !sameGroupBookings(others, data.dentalGroupId)
+      ) {
+        throw new Error(
+          "CONFLICT: This partner is already booked at " + slotTime
+        );
+      }
+
       const supplierRef = doc(db, "suppliers", data.supplierId);
       const supplierDoc = await getDoc(supplierRef);
       if (!supplierDoc.exists()) {
         throw new Error("Supplier not found");
       }
       const currentSlots = supplierDoc.data().slots || [];
-      const updatedSlots = currentSlots.map((slot) =>
-        slot.slotNumber === data.slotNumber
-          ? {
-              ...slot,
-              delegateId,
-              delegateName,
-            }
-          : slot
+      const updatedSlots = mapSupplierSlots(
+        currentSlots,
+        slotNumber,
+        slotTime,
+        {
+          delegateId,
+          delegateName,
+        }
       );
       batch.update(supplierRef, { slots: updatedSlots });
     }
@@ -328,26 +469,37 @@ export async function deleteAppointment(appointment) {
         batch.update(delegateRef, { totalMeetings: increment(-1) });
       }
     } else if (personType === "speaker" && personId) {
-      const speakerRef = doc(db, "speakers", personId);
-      const speakerDoc = await getDoc(speakerRef);
-      if (speakerDoc.exists()) {
-        batch.update(speakerRef, { totalMeetings: increment(-1) });
-      }
+      await adjustSpeakerMeetings(batch, personId, -1);
     }
 
     if (appointment.supplierId) {
+      const others = await getSupplierSlotMeetings({
+        eventId: appointment.eventId,
+        supplierId: appointment.supplierId,
+        slotNumber: appointment.slotNumber,
+        slotTime: appointment.slotTime,
+        exceptId: appointment.id,
+      });
       const supplierRef = doc(db, "suppliers", appointment.supplierId);
       const supplierDoc = await getDoc(supplierRef);
       if (supplierDoc.exists()) {
         const currentSlots = supplierDoc.data().slots || [];
-        const updatedSlots = currentSlots.map((slot) =>
-          slot.slotNumber === appointment.slotNumber
+        const remaining = others[0];
+        const updatedSlots = mapSupplierSlots(
+          currentSlots,
+          appointment.slotNumber,
+          appointment.slotTime,
+          remaining
             ? {
-                ...slot,
+                delegateId: remaining.personId || remaining.delegateId,
+                delegateName:
+                  remaining.personName || remaining.delegateName,
+              }
+            : {
                 delegateId: null,
                 delegateName: null,
+                dentalGroupId: null,
               }
-            : slot
         );
         batch.update(supplierRef, { slots: updatedSlots });
       }
@@ -367,12 +519,15 @@ export async function updateAppointment(appointment, data) {
     const personOrganisation = data.personOrganisation || "";
     const delegateId = data.delegateId || personId;
     const delegateName = data.delegateName || personName;
+    const slotNumber =
+      toSlotNumber(data.slotNumber, data.slotTime) ?? data.slotNumber;
+    const slotTime = data.slotTime;
 
     const conflictQuery = query(
       collection(db, "appointments"),
       where("eventId", "==", data.eventId),
       where("personId", "==", personId),
-      where("slotNumber", "==", data.slotNumber)
+      where("slotNumber", "==", slotNumber)
     );
     const conflictSnapshot = await getDocs(conflictQuery);
     const otherConflict = conflictSnapshot.docs.find(
@@ -380,7 +535,7 @@ export async function updateAppointment(appointment, data) {
     );
     if (otherConflict) {
       throw new Error(
-        "CONFLICT: " + personName + " already has a meeting at " + data.slotTime
+        "CONFLICT: " + personName + " already has a meeting at " + slotTime
       );
     }
 
@@ -389,7 +544,7 @@ export async function updateAppointment(appointment, data) {
       collection(db, "appointments"),
       where("eventId", "==", data.eventId),
       where("delegateId", "==", personId),
-      where("slotNumber", "==", data.slotNumber)
+      where("slotNumber", "==", slotNumber)
     );
     const legacyConflictSnapshot = await getDocs(legacyConflictQuery);
     const otherLegacyConflict = legacyConflictSnapshot.docs.find(
@@ -397,7 +552,7 @@ export async function updateAppointment(appointment, data) {
     );
     if (otherLegacyConflict) {
       throw new Error(
-        "CONFLICT: " + personName + " already has a meeting at " + data.slotTime
+        "CONFLICT: " + personName + " already has a meeting at " + slotTime
       );
     }
 
@@ -411,11 +566,15 @@ export async function updateAppointment(appointment, data) {
       personOrganisation,
       delegateId,
       delegateName,
-      supplierId: data.supplierId,
-      supplierName: data.supplierName,
+      supplierId: data.supplierId || null,
+      supplierName: data.supplierName || "",
       eventId: data.eventId,
-      slotNumber: data.slotNumber,
-      slotTime: data.slotTime,
+      slotNumber,
+      slotTime,
+      isBreak: !!data.isBreak,
+      dentalGroupId: data.dentalGroupId || appointment.dentalGroupId || null,
+      dentalGroupName:
+        data.dentalGroupName || appointment.dentalGroupName || "",
     });
 
     const oldPersonId = appointment.personId || appointment.delegateId;
@@ -433,11 +592,7 @@ export async function updateAppointment(appointment, data) {
           batch.update(oldDelegateRef, { totalMeetings: increment(-1) });
         }
       } else if (oldPersonType === "speaker" && oldPersonId) {
-        const oldSpeakerRef = doc(db, "speakers", oldPersonId);
-        const oldSpeakerDoc = await getDoc(oldSpeakerRef);
-        if (oldSpeakerDoc.exists()) {
-          batch.update(oldSpeakerRef, { totalMeetings: increment(-1) });
-        }
+        await adjustSpeakerMeetings(batch, oldPersonId, -1);
       }
 
       if (personType === "delegate" && personId) {
@@ -447,29 +602,46 @@ export async function updateAppointment(appointment, data) {
           batch.update(newDelegateRef, { totalMeetings: increment(1) });
         }
       } else if (personType === "speaker" && personId) {
-        const newSpeakerRef = doc(db, "speakers", personId);
-        const newSpeakerDoc = await getDoc(newSpeakerRef);
-        if (newSpeakerDoc.exists()) {
-          batch.update(newSpeakerRef, { totalMeetings: increment(1) });
-        }
+        await adjustSpeakerMeetings(batch, personId, 1);
       }
     }
 
     const oldSupplierId = appointment.supplierId;
     const oldSlotNumber = appointment.slotNumber;
     const supplierOrSlotChanged =
-      oldSupplierId !== data.supplierId || oldSlotNumber !== data.slotNumber;
+      oldSupplierId !== data.supplierId ||
+      !sameSlot(
+        oldSlotNumber,
+        appointment.slotTime,
+        slotNumber,
+        slotTime
+      );
 
     if (supplierOrSlotChanged) {
       if (oldSupplierId) {
+        const oldOthers = await getSupplierSlotMeetings({
+          eventId: data.eventId || appointment.eventId,
+          supplierId: oldSupplierId,
+          slotNumber: oldSlotNumber,
+          slotTime: appointment.slotTime,
+          exceptId: appointment.id,
+        });
         const oldSupplierRef = doc(db, "suppliers", oldSupplierId);
         const oldSupplierDoc = await getDoc(oldSupplierRef);
         if (oldSupplierDoc.exists()) {
           const oldSlots = oldSupplierDoc.data().slots || [];
-          const clearedSlots = oldSlots.map((slot) =>
-            slot.slotNumber === oldSlotNumber
-              ? { ...slot, delegateId: null, delegateName: null }
-              : slot
+          const remaining = oldOthers[0];
+          const clearedSlots = mapSupplierSlots(
+            oldSlots,
+            oldSlotNumber,
+            appointment.slotTime,
+            remaining
+              ? {
+                  delegateId: remaining.personId || remaining.delegateId,
+                  delegateName:
+                    remaining.personName || remaining.delegateName,
+                }
+              : { delegateId: null, delegateName: null, dentalGroupId: null }
           );
           batch.update(oldSupplierRef, { slots: clearedSlots });
         }
@@ -480,10 +652,11 @@ export async function updateAppointment(appointment, data) {
         const newSupplierDoc = await getDoc(newSupplierRef);
         if (newSupplierDoc.exists()) {
           const newSlots = newSupplierDoc.data().slots || [];
-          const filledSlots = newSlots.map((slot) =>
-            slot.slotNumber === data.slotNumber
-              ? { ...slot, delegateId, delegateName }
-              : slot
+          const filledSlots = mapSupplierSlots(
+            newSlots,
+            slotNumber,
+            slotTime,
+            { delegateId, delegateName }
           );
           batch.update(newSupplierRef, { slots: filledSlots });
         }
@@ -493,10 +666,11 @@ export async function updateAppointment(appointment, data) {
       const supplierDoc = await getDoc(supplierRef);
       if (supplierDoc.exists()) {
         const currentSlots = supplierDoc.data().slots || [];
-        const updatedSlots = currentSlots.map((slot) =>
-          slot.slotNumber === data.slotNumber
-            ? { ...slot, delegateId, delegateName }
-            : slot
+        const updatedSlots = mapSupplierSlots(
+          currentSlots,
+          slotNumber,
+          slotTime,
+          { delegateId, delegateName }
         );
         batch.update(supplierRef, { slots: updatedSlots });
       }
@@ -706,7 +880,6 @@ export async function saveDentalGroupWithMembers({
         name: groupData.name,
         logo: groupData.logo || "",
         practicesCount: groupData.practicesCount || "",
-        location: groupData.location || "",
       });
     } else {
       groupRef = doc(collection(db, "dentalGroups"));
@@ -715,7 +888,6 @@ export async function saveDentalGroupWithMembers({
         name: groupData.name,
         logo: groupData.logo || "",
         practicesCount: groupData.practicesCount || "",
-        location: groupData.location || "",
         eventId: groupData.eventId,
         memberIds: [],
         createdAt: serverTimestamp(),
@@ -736,6 +908,7 @@ export async function saveDentalGroupWithMembers({
         dentalGroupId,
         phone: "",
         eventId: groupData.eventId,
+        isSpeaker: member.isSpeaker === true || member.isSpeaker === "true",
       };
 
       if (member.delegateId) {
@@ -807,6 +980,8 @@ export async function assignDentalGroupSlot({
     }
 
     const batch = writeBatch(db);
+    const canonicalSlotNumber =
+      toSlotNumber(slotNumber, slotTime) ?? slotNumber;
 
     for (const member of members) {
       const personId = member.id;
@@ -814,7 +989,7 @@ export async function assignDentalGroupSlot({
         collection(db, "appointments"),
         where("eventId", "==", eventId),
         where("personId", "==", personId),
-        where("slotNumber", "==", slotNumber)
+        where("slotNumber", "==", canonicalSlotNumber)
       );
       const conflictSnapshot = await getDocs(conflictQuery);
       if (!conflictSnapshot.empty) {
@@ -834,19 +1009,23 @@ export async function assignDentalGroupSlot({
         throw new Error("Supplier not found");
       }
       const currentSlots = supplierDoc.data().slots || [];
-      const target = currentSlots.find((s) => s.slotNumber === slotNumber);
+      const target = findSupplierSlot(
+        currentSlots,
+        canonicalSlotNumber,
+        slotTime
+      );
       if (target && target.delegateId !== null) {
         throw new Error("This partner is already booked at this time slot");
       }
-      const updatedSlots = currentSlots.map((slot) =>
-        slot.slotNumber === slotNumber
-          ? {
-              ...slot,
-              delegateId: members[0].id,
-              delegateName: dentalGroupName || members[0].name,
-              dentalGroupId,
-            }
-          : slot
+      const updatedSlots = mapSupplierSlots(
+        currentSlots,
+        canonicalSlotNumber,
+        slotTime,
+        {
+          delegateId: members[0].id,
+          delegateName: dentalGroupName || members[0].name,
+          dentalGroupId,
+        }
       );
       batch.update(supplierRef, { slots: updatedSlots });
     }
@@ -863,7 +1042,7 @@ export async function assignDentalGroupSlot({
         supplierId: isBreak ? null : supplierId,
         supplierName: isBreak ? "Break" : supplierName,
         eventId,
-        slotNumber,
+        slotNumber: canonicalSlotNumber,
         slotTime,
         isBreak: !!isBreak,
         dentalGroupId,
@@ -889,7 +1068,8 @@ export async function clearDentalGroupSlot({
   try {
     const matching = (appointments || []).filter(
       (a) =>
-        a.dentalGroupId === dentalGroupId && a.slotNumber === slotNumber
+        a.dentalGroupId === dentalGroupId &&
+        sameSlot(a.slotNumber, a.slotTime, slotNumber, a.slotTime)
     );
 
     if (matching.length === 0) {
@@ -924,15 +1104,16 @@ export async function clearDentalGroupSlot({
       const supplierDoc = await getDoc(supplierRef);
       if (supplierDoc.exists()) {
         const currentSlots = supplierDoc.data().slots || [];
-        const updatedSlots = currentSlots.map((slot) =>
-          slot.slotNumber === slotNumber
-            ? {
-                ...slot,
-                delegateId: null,
-                delegateName: null,
-                dentalGroupId: null,
-              }
-            : slot
+        const sample = matching[0];
+        const updatedSlots = mapSupplierSlots(
+          currentSlots,
+          slotNumber,
+          sample?.slotTime,
+          {
+            delegateId: null,
+            delegateName: null,
+            dentalGroupId: null,
+          }
         );
         batch.update(supplierRef, { slots: updatedSlots });
       }

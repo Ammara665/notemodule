@@ -23,35 +23,6 @@ import { typography } from "../../src/constants/typography";
 import DelegateModal from "../../src/components/DelegateModal";
 import AppHeader from "../../src/components/AppHeader";
 
-function getMeetingBadge(totalMeetings) {
-  if (totalMeetings === 0) {
-    return {
-      label: "Available",
-      bg: colors.border,
-      text: colors.textMuted,
-    };
-  }
-  if (totalMeetings >= 1 && totalMeetings <= 4) {
-    return {
-      label: totalMeetings + " Meetings",
-      bg: "#713f12",
-      text: colors.gold,
-    };
-  }
-  if (totalMeetings >= 5 && totalMeetings <= 7) {
-    return {
-      label: totalMeetings + " Meetings",
-      bg: "#7c2d12",
-      text: "#fb923c",
-    };
-  }
-  return {
-    label: "Full",
-    bg: "#7f1d1d",
-    text: colors.danger,
-  };
-}
-
 export default function DelegatesScreen() {
   const router = useRouter();
   const activeEvent = useAppStore((state) => state.activeEvent);
@@ -71,7 +42,9 @@ export default function DelegatesScreen() {
       (d) =>
         d.name?.toLowerCase().includes(q) ||
         d.jobTitle?.toLowerCase().includes(q) ||
-        d.organisation?.toLowerCase().includes(q)
+        d.organisation?.toLowerCase().includes(q) ||
+        ((d.isSpeaker === true || d.isSpeaker === "true") &&
+          "speaker".startsWith(q))
     );
   }, [delegates, searchQuery]);
 
@@ -116,6 +89,17 @@ export default function DelegatesScreen() {
         isAdminActive={isAdminDelegates}
         onEditPress={() => requestAdminToggle("delegates")}
       />
+    );
+  }
+
+  function renderSectionHeader() {
+    return (
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Delegates</Text>
+        <Text style={styles.sectionSubtitle}>
+          Connect with delegates attending the summit.
+        </Text>
+      </View>
     );
   }
 
@@ -168,6 +152,7 @@ export default function DelegatesScreen() {
         {renderHeader()}
         <View style={styles.container}>
           {renderSearchBar()}
+          {renderSectionHeader()}
           <View style={styles.centered}>
             <Ionicons name="people-outline" size={48} color={colors.border} />
             <Text style={styles.emptyTitle}>No delegates added yet</Text>
@@ -225,13 +210,15 @@ export default function DelegatesScreen() {
           </TouchableOpacity>
         </View>
       ) : (
+      <>
+      {renderSectionHeader()}
       <FlatList
         data={filteredDelegates}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
         renderItem={({ item: delegate }) => {
-          const badge = getMeetingBadge(delegate.totalMeetings ?? 0);
+          const isSpeaker =
+            delegate.isSpeaker === true || delegate.isSpeaker === "true";
 
           return (
             <TouchableOpacity
@@ -239,70 +226,97 @@ export default function DelegatesScreen() {
               activeOpacity={0.85}
               onPress={() => router.push("/(main)/delegate/" + delegate.id)}
             >
-              {delegate.photo ? (
-                <Image
-                  source={{ uri: delegate.photo }}
-                  style={styles.avatar}
-                />
-              ) : (
-                <View style={styles.avatarFallback}>
-                  <Text style={styles.avatarLetter}>
-                    {(delegate.name || "?").charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-              )}
+              <View style={styles.topRow}>
+                {delegate.photo ? (
+                  <View style={styles.avatarWrap}>
+                    <Image
+                      source={{ uri: delegate.photo }}
+                      style={styles.avatar}
+                      resizeMode="cover"
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.avatarFallback}>
+                    <Text style={styles.avatarLetter}>
+                      {(delegate.name || "?").charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
 
-              <View style={styles.info}>
-                <Text style={styles.name}>{delegate.name}</Text>
-                {delegate.jobTitle ? (
-                  <Text style={styles.jobTitle}>{delegate.jobTitle}</Text>
-                ) : null}
-                {delegate.organisation ? (
-                  <Text style={styles.organisation}>
-                    {delegate.organisation}
-                  </Text>
-                ) : null}
-              </View>
-
-              <View style={styles.right}>
-                <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-                  <Text style={[styles.badgeText, { color: badge.text }]}>
-                    {badge.label}
-                  </Text>
-                </View>
-
-                {isAdminDelegates ? (
-                  <View style={styles.adminIcons}>
-                    <TouchableOpacity
-                      onPress={() => {
-                        setSelectedDelegate(delegate);
-                        setDelegateModalVisible(true);
-                      }}
-                      activeOpacity={0.7}
-                    >
+                <View style={styles.cardRight}>
+                  <View style={styles.nameRow}>
+                    <View style={styles.nameAndTag}>
+                      <Text style={styles.name} numberOfLines={2}>
+                        {delegate.name}
+                      </Text>
+                      {isSpeaker ? (
+                        <View style={styles.speakerTag}>
+                          <Text style={styles.speakerTagText}>Speaker</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <View style={styles.arrowCircle}>
                       <Ionicons
-                        name="create-outline"
-                        size={18}
+                        name="arrow-forward"
+                        size={16}
+                        color={colors.textSecondary}
+                      />
+                    </View>
+                  </View>
+
+                  {delegate.jobTitle ? (
+                    <Text style={styles.jobTitle} numberOfLines={1}>
+                      {delegate.jobTitle}
+                    </Text>
+                  ) : null}
+
+                  {delegate.organisation ? (
+                    <View style={styles.locationRow}>
+                      <Ionicons
+                        name="business-outline"
+                        size={12}
                         color={colors.gold}
                       />
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => handleDelete(delegate)}
-                      activeOpacity={0.7}
-                    >
-                      <Ionicons
-                        name="trash-outline"
-                        size={18}
-                        color={colors.danger}
-                      />
-                    </TouchableOpacity>
-                  </View>
-                ) : null}
+                      <Text style={styles.organisation} numberOfLines={1}>
+                        {delegate.organisation}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               </View>
+
+              {isAdminDelegates ? (
+                <View style={styles.adminIcons}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSelectedDelegate(delegate);
+                      setDelegateModalVisible(true);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons
+                      name="create-outline"
+                      size={18}
+                      color={colors.gold}
+                    />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => handleDelete(delegate)}
+                    activeOpacity={0.7}
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={18}
+                      color={colors.danger}
+                    />
+                  </TouchableOpacity>
+                </View>
+              ) : null}
             </TouchableOpacity>
           );
         }}
       />
+      </>
       )}
 
       {isAdminDelegates ? (
@@ -389,75 +403,130 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 4,
   },
+  sectionHeader: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  sectionTitle: {
+    fontSize: typography.xl,
+    fontWeight: "800",
+    color: colors.primary,
+  },
+  sectionSubtitle: {
+    fontSize: typography.sm,
+    color: colors.textSecondary,
+    marginTop: 4,
+  },
   listContent: {
     paddingHorizontal: 16,
     paddingBottom: 100,
   },
-  separator: {
-    height: 10,
-  },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
+    marginBottom: 12,
+    padding: 16,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  topRow: {
     flexDirection: "row",
-    alignItems: "center",
     gap: 12,
   },
+  avatarWrap: {
+    width: 96,
+    height: 96,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: colors.surfaceWarm,
+  },
   avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 96,
+    height: 96,
   },
   avatarFallback: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 96,
+    height: 96,
+    borderRadius: 12,
     backgroundColor: colors.surfaceWarm,
     alignItems: "center",
     justifyContent: "center",
   },
   avatarLetter: {
     color: colors.textSecondary,
-    fontSize: typography.lg,
+    fontSize: typography.xl,
     fontWeight: typography.bold,
   },
-  info: {
+  cardRight: {
     flex: 1,
   },
-  name: {
-    fontSize: typography.md,
+  nameRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+  },
+  nameAndTag: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+    marginRight: 8,
+  },
+  speakerTag: {
+    backgroundColor: "#fffbeb",
+    borderWidth: 1,
+    borderColor: colors.gold,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  speakerTagText: {
+    fontSize: typography.xs,
     fontWeight: typography.bold,
-    color: colors.textPrimary,
+    color: colors.gold,
+  },
+  name: {
+    fontSize: typography.lg,
+    fontWeight: "800",
+    color: colors.primary,
+  },
+  arrowCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surfaceWarm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    justifyContent: "center",
+    alignItems: "center",
   },
   jobTitle: {
     fontSize: typography.sm,
     color: colors.textSecondary,
-    marginTop: 2,
+    marginTop: 4,
+  },
+  locationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 4,
   },
   organisation: {
     fontSize: typography.xs,
     color: colors.textMuted,
-    marginTop: 2,
-  },
-  right: {
-    alignItems: "flex-end",
-    gap: 10,
-  },
-  badge: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 20,
-  },
-  badgeText: {
-    fontSize: typography.xs,
-    fontWeight: typography.bold,
+    flex: 1,
   },
   adminIcons: {
     flexDirection: "row",
     gap: 12,
+    marginTop: 12,
+    justifyContent: "flex-end",
   },
   fab: {
     position: "absolute",

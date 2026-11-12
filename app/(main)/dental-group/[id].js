@@ -7,17 +7,15 @@ import {
   StyleSheet,
   Image,
   TouchableOpacity,
-  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import useAppStore from "../../../src/store/useAppStore";
 import { colors } from "../../../src/constants/colors";
 import { typography } from "../../../src/constants/typography";
-import { MEETING_SLOTS } from "../../../src/constants/meetingSlots";
+import { MEETING_SLOTS, sameSlot } from "../../../src/constants/meetingSlots";
 import AppHeader from "../../../src/components/AppHeader";
 import SlotAssignModal from "../../../src/components/SlotAssignModal";
-import { clearDentalGroupSlot } from "../../../src/firebase/firestoreService";
 
 export default function DentalGroupDetailScreen() {
   const { id: rawId } = useLocalSearchParams();
@@ -31,6 +29,8 @@ export default function DentalGroupDetailScreen() {
 
   const [assignVisible, setAssignVisible] = useState(false);
   const [assignSlot, setAssignSlot] = useState(null);
+  const [assignMember, setAssignMember] = useState(null);
+  const [assignAppointment, setAssignAppointment] = useState(null);
 
   const group = dentalGroups.find((g) => g.id === id);
 
@@ -47,49 +47,20 @@ export default function DentalGroupDetailScreen() {
     return delegates.filter((d) => d.dentalGroupId === group.id);
   }, [group, delegates]);
 
-  function getGroupSlotAppointment(slotNumber) {
+  function getMemberSlotAppointment(memberId, slot) {
     return appointments.find(
-      (a) => a.dentalGroupId === id && a.slotNumber === slotNumber
+      (a) =>
+        (a.personId === memberId || a.delegateId === memberId) &&
+        sameSlot(a.slotNumber, a.slotTime, slot.slotNumber, slot.slotTime)
     );
   }
 
-  function openAssign(slot) {
+  function openAssign(slot, member, appointment) {
     if (!isAdminPanel) return;
-    if (members.length === 0) {
-      Alert.alert("No delegates", "Add delegates to this dental group first.");
-      return;
-    }
     setAssignSlot(slot);
+    setAssignMember(member);
+    setAssignAppointment(appointment || null);
     setAssignVisible(true);
-  }
-
-  function handleClearSlot(slotNumber, sampleAppt) {
-    Alert.alert(
-      sampleAppt?.isBreak ? "Remove Break" : "Remove Meeting",
-      sampleAppt?.isBreak
-        ? "Clear this break for the whole dental group?"
-        : "Remove meeting with " +
-            (sampleAppt?.supplierName || "partner") +
-            " for all delegates in this group?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await clearDentalGroupSlot({
-                dentalGroupId: id,
-                slotNumber,
-                appointments,
-              });
-            } catch (e) {
-              Alert.alert("Error", e.message);
-            }
-          },
-        },
-      ]
-    );
   }
 
   if (!group) {
@@ -129,9 +100,6 @@ export default function DentalGroupDetailScreen() {
               </View>
             )}
             <Text style={styles.heroName}>{group.name}</Text>
-            {group.location ? (
-              <Text style={styles.heroMeta}>{group.location}</Text>
-            ) : null}
             {group.practicesCount ? (
               <Text style={styles.heroMeta}>
                 {group.practicesCount + " practices"}
@@ -143,82 +111,130 @@ export default function DentalGroupDetailScreen() {
           {members.length === 0 ? (
             <Text style={styles.empty}>No delegates in this dental group</Text>
           ) : (
-            members.map((person) => (
-              <View key={person.id} style={styles.memberRow}>
-                {person.photo ? (
-                  <Image source={{ uri: person.photo }} style={styles.avatar} />
-                ) : (
-                  <View style={styles.avatarFallback}>
-                    <Text style={styles.avatarLetter}>
-                      {(person.name || "?").charAt(0).toUpperCase()}
-                    </Text>
+            members.map((person) => {
+              const isSpeaker =
+                person.isSpeaker === true || person.isSpeaker === "true";
+              return (
+                <View key={person.id} style={styles.memberRow}>
+                  {person.photo ? (
+                    <Image
+                      source={{ uri: person.photo }}
+                      style={styles.avatar}
+                    />
+                  ) : (
+                    <View style={styles.avatarFallback}>
+                      <Text style={styles.avatarLetter}>
+                        {(person.name || "?").charAt(0).toUpperCase()}
+                      </Text>
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.memberNameRow}>
+                      <Text style={styles.memberName}>{person.name}</Text>
+                      {isSpeaker ? (
+                        <View style={styles.speakerTag}>
+                          <Text style={styles.speakerTagText}>Speaker</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    {person.jobTitle ? (
+                      <Text style={styles.memberJob}>{person.jobTitle}</Text>
+                    ) : null}
                   </View>
-                )}
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.memberName}>{person.name}</Text>
-                  {person.jobTitle ? (
-                    <Text style={styles.memberJob}>{person.jobTitle}</Text>
-                  ) : null}
                 </View>
-              </View>
-            ))
+              );
+            })
           )}
 
           <Text style={[styles.sectionTitle, { marginTop: 18 }]}>
             Meeting Slots (8)
           </Text>
           <Text style={styles.hint}>
-            Assigning a partner or break applies to all delegates in this group.
+            Assign each delegate to a partner for that time slot.
           </Text>
 
-          {MEETING_SLOTS.map((slot) => {
-            const appt = getGroupSlotAppointment(slot.slotNumber);
-            const isBreak = !!appt?.isBreak;
-            const isMeeting = !!appt && !appt.isBreak;
+          {MEETING_SLOTS.map((slot) => (
+            <View key={slot.slotNumber} style={styles.slotCard}>
+              <Text style={styles.slotTime}>
+                {"Meeting " + slot.slotNumber + " · " + slot.slotTime}
+              </Text>
 
-            return (
-              <TouchableOpacity
-                key={slot.slotNumber}
-                style={[
-                  styles.slotRow,
-                  isBreak && styles.slotBreak,
-                  isMeeting && styles.slotMeeting,
-                  !appt && styles.slotFree,
-                ]}
-                activeOpacity={isAdminPanel ? 0.8 : 1}
-                onPress={() => {
-                  if (!isAdminPanel) return;
-                  if (appt) {
-                    handleClearSlot(slot.slotNumber, appt);
-                  } else {
-                    openAssign(slot);
-                  }
-                }}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.slotTime}>
-                    {"Meeting " + slot.slotNumber + " · " + slot.slotTime}
-                  </Text>
-                  <Text style={styles.slotStatus}>
-                    {isBreak
-                      ? "Break (all delegates)"
-                      : isMeeting
-                        ? "Partner: " +
-                          (appt.supplierName || "—") +
-                          " (all delegates)"
-                        : "Available — tap to assign"}
-                  </Text>
-                </View>
-                {isAdminPanel ? (
-                  <Ionicons
-                    name={appt ? "close-circle-outline" : "add-circle-outline"}
-                    size={20}
-                    color={appt ? colors.danger : colors.gold}
-                  />
-                ) : null}
-              </TouchableOpacity>
-            );
-          })}
+              {members.length === 0 ? (
+                <Text style={styles.empty}>No delegates in this group</Text>
+              ) : (
+                members.map((person) => {
+                  const appt = getMemberSlotAppointment(person.id, slot);
+                  const isSpeaker =
+                    person.isSpeaker === true || person.isSpeaker === "true";
+                  const status = appt
+                    ? appt.isBreak
+                      ? "Break"
+                      : appt.supplierName || "Partner"
+                    : isAdminPanel
+                      ? "Assign partner"
+                      : "Not assigned";
+
+                  return (
+                    <TouchableOpacity
+                      key={person.id}
+                      style={[
+                        styles.memberSlotRow,
+                        appt?.isBreak && styles.memberSlotBreak,
+                        appt && !appt.isBreak && styles.memberSlotMeeting,
+                      ]}
+                      activeOpacity={isAdminPanel ? 0.8 : 1}
+                      onPress={() => {
+                        if (!isAdminPanel) return;
+                        openAssign(slot, person, appt);
+                      }}
+                    >
+                      {person.photo ? (
+                        <Image
+                          source={{ uri: person.photo }}
+                          style={styles.slotAvatar}
+                        />
+                      ) : (
+                        <View style={styles.slotAvatarFallback}>
+                          <Text style={styles.slotAvatarLetter}>
+                            {(person.name || "?").charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                      )}
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.memberNameRow}>
+                          <Text style={styles.memberName}>{person.name}</Text>
+                          {isSpeaker ? (
+                            <View style={styles.speakerTag}>
+                              <Text style={styles.speakerTagText}>
+                                Speaker
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text
+                          style={[
+                            styles.slotStatus,
+                            !appt && styles.slotStatusMuted,
+                          ]}
+                        >
+                          {status}
+                        </Text>
+                      </View>
+                      {isAdminPanel ? (
+                        <Ionicons
+                          name={
+                            appt ? "create-outline" : "add-circle-outline"
+                          }
+                          size={20}
+                          color={appt ? colors.gold : colors.textMuted}
+                        />
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </View>
+          ))}
         </ScrollView>
       </View>
 
@@ -227,10 +243,13 @@ export default function DentalGroupDetailScreen() {
         onClose={() => {
           setAssignVisible(false);
           setAssignSlot(null);
+          setAssignMember(null);
+          setAssignAppointment(null);
         }}
         group={group}
-        members={members}
+        member={assignMember}
         slot={assignSlot}
+        existingAppointment={assignAppointment}
       />
     </SafeAreaView>
   );
@@ -336,45 +355,93 @@ const styles = StyleSheet.create({
     fontWeight: typography.bold,
     color: colors.textSecondary,
   },
+  memberNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
   memberName: {
     fontSize: typography.sm,
     fontWeight: typography.bold,
     color: colors.textPrimary,
+  },
+  speakerTag: {
+    backgroundColor: "#fffbeb",
+    borderWidth: 1,
+    borderColor: colors.gold,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  speakerTagText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.gold,
   },
   memberJob: {
     fontSize: typography.xs,
     color: colors.textMuted,
     marginTop: 2,
   },
-  slotRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 10,
+  slotCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 14,
     borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 8,
-  },
-  slotFree: {
     borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  slotMeeting: {
-    borderColor: colors.gold,
-    backgroundColor: colors.surfaceWarm,
-  },
-  slotBreak: {
-    borderColor: colors.textMuted,
-    backgroundColor: colors.surfaceWarm,
+    padding: 12,
+    marginBottom: 12,
   },
   slotTime: {
     fontSize: typography.xs,
     fontWeight: typography.bold,
     color: colors.primary,
+    marginBottom: 10,
+  },
+  memberSlotRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  memberSlotMeeting: {
+    borderColor: colors.gold,
+    backgroundColor: colors.surfaceWarm,
+  },
+  memberSlotBreak: {
+    borderColor: colors.textMuted,
+    backgroundColor: colors.surfaceWarm,
+  },
+  slotAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+  },
+  slotAvatarFallback: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surfaceWarm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  slotAvatarLetter: {
+    fontSize: typography.sm,
+    fontWeight: typography.bold,
+    color: colors.textSecondary,
   },
   slotStatus: {
     fontSize: typography.xs,
     color: colors.textSecondary,
     marginTop: 2,
+  },
+  slotStatusMuted: {
+    color: colors.textMuted,
   },
 });

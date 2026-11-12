@@ -25,6 +25,7 @@ export default function PhotoUploadField({
   onChange,
   folder = "images",
   disabled = false,
+  allowsEditing = true,
 }) {
   const [sourceModalVisible, setSourceModalVisible] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -101,7 +102,7 @@ export default function PhotoUploadField({
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      allowsEditing: true,
+      allowsEditing,
       quality: 0.8,
     });
 
@@ -117,7 +118,7 @@ export default function PhotoUploadField({
     if (!allowed) return;
 
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
+      allowsEditing,
       quality: 0.8,
     });
 
@@ -132,7 +133,11 @@ export default function PhotoUploadField({
 
       {value ? (
         <View style={styles.previewWrap}>
-          <Image source={{ uri: value }} style={styles.preview} />
+          <Image
+            source={{ uri: value }}
+            style={styles.preview}
+            resizeMode="contain"
+          />
           {!disabled && !uploading ? (
             <TouchableOpacity
               style={styles.removeBtn}

@@ -10,18 +10,25 @@ import {
   Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { assignDentalGroupSlot } from "../firebase/firestoreService";
+import {
+  createAppointment,
+  updateAppointment,
+  deleteAppointment,
+} from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { sameSlot, canonicalSlot } from "../constants/meetingSlots";
+import { isHeadlinePartner } from "../constants/headlinePartner";
 import { useState } from "react";
 
 export default function SlotAssignModal({
   visible,
   onClose,
   group,
-  members,
+  member,
   slot,
+  existingAppointment,
 }) {
   const activeEvent = useAppStore((state) => state.activeEvent);
   const suppliers = useAppStore((state) => state.suppliers);
@@ -31,33 +38,81 @@ export default function SlotAssignModal({
   const availablePartners = !slot
     ? []
     : suppliers.filter((supplier) => {
-        const slotRow = (supplier.slots || []).find(
-          (s) => s.slotNumber === slot.slotNumber
-        );
-        const supplierFree = !slotRow || slotRow.delegateId === null;
-        const alreadyBooked = appointments.some(
+        const others = appointments.filter(
           (a) =>
             a.supplierId === supplier.id &&
-            a.slotNumber === slot.slotNumber &&
-            !a.isBreak
+            a.id !== existingAppointment?.id &&
+            !a.isBreak &&
+            sameSlot(
+              a.slotNumber,
+              a.slotTime,
+              slot.slotNumber,
+              slot.slotTime
+            )
         );
-        return supplierFree && !alreadyBooked;
+        if (others.length === 0) return true;
+        // Same partner can meet several delegates from this dental group
+        return others.every((a) => a.dentalGroupId && a.dentalGroupId === group?.id);
       });
 
-  async function assignPartner(supplier) {
-    if (!group || !slot || !activeEvent) return;
+  async function saveWithPartner(supplier) {
+    if (!group || !member || !slot || !activeEvent) return;
+    const canonical = canonicalSlot(slot) || slot;
     setLoading(true);
     try {
-      await assignDentalGroupSlot({
-        eventId: activeEvent.id,
-        dentalGroupId: group.id,
-        dentalGroupName: group.name,
-        members,
-        slotNumber: slot.slotNumber,
-        slotTime: slot.slotTime,
-        isBreak: false,
+      const payload = {
+        personId: member.id,
+        personName: member.name,
+        personType: "delegate",
+        personOrganisation: group.name || member.organisation || "",
+        delegateId: member.id,
+        delegateName: member.name,
         supplierId: supplier.id,
         supplierName: supplier.name,
+        eventId: activeEvent.id,
+        slotNumber: canonical.slotNumber,
+        slotTime: canonical.slotTime,
+        isBreak: false,
+        dentalGroupId: group.id,
+        dentalGroupName: group.name || "",
+      };
+
+      if (existingAppointment) {
+        await updateAppointment(existingAppointment, payload);
+      } else {
+        await createAppointment(payload);
+      }
+      setLoading(false);
+      onClose();
+    } catch (e) {
+      setLoading(false);
+      Alert.alert("Error", e.message.replace("CONFLICT:", "").trim());
+    }
+  }
+
+  async function saveBreak() {
+    if (!group || !member || !slot || !activeEvent) return;
+    const canonical = canonicalSlot(slot) || slot;
+    setLoading(true);
+    try {
+      if (existingAppointment) {
+        await deleteAppointment(existingAppointment);
+      }
+      await createAppointment({
+        personId: member.id,
+        personName: member.name,
+        personType: "delegate",
+        personOrganisation: group.name || member.organisation || "",
+        delegateId: member.id,
+        delegateName: member.name,
+        supplierId: null,
+        supplierName: "Break",
+        eventId: activeEvent.id,
+        slotNumber: canonical.slotNumber,
+        slotTime: canonical.slotTime,
+        isBreak: true,
+        dentalGroupId: group.id,
+        dentalGroupName: group.name || "",
       });
       setLoading(false);
       onClose();
@@ -67,26 +122,16 @@ export default function SlotAssignModal({
     }
   }
 
-  async function assignBreak() {
-    if (!group || !slot || !activeEvent) return;
+  async function removeMeeting() {
+    if (!existingAppointment) return;
     setLoading(true);
     try {
-      await assignDentalGroupSlot({
-        eventId: activeEvent.id,
-        dentalGroupId: group.id,
-        dentalGroupName: group.name,
-        members,
-        slotNumber: slot.slotNumber,
-        slotTime: slot.slotTime,
-        isBreak: true,
-        supplierId: null,
-        supplierName: "Break",
-      });
+      await deleteAppointment(existingAppointment);
       setLoading(false);
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message.replace("CONFLICT:", "").trim());
+      Alert.alert("Error", e.message);
     }
   }
 
@@ -102,20 +147,16 @@ export default function SlotAssignModal({
           <View style={styles.handleBar} />
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.title}>Assign Group Slot</Text>
+              <Text style={styles.title}>
+                {existingAppointment ? "Change Meeting" : "Assign Partner"}
+              </Text>
               <Text style={styles.subtitle}>
-                {(group?.name || "") +
+                {(member?.name || "Delegate") +
                   " · Meeting " +
                   (slot?.slotNumber || "") +
                   " (" +
                   (slot?.slotTime || "") +
                   ")"}
-              </Text>
-              <Text style={styles.subtitle}>
-                {"Applies to all " +
-                  (members?.length || 0) +
-                  " delegate" +
-                  ((members?.length || 0) === 1 ? "" : "s")}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} activeOpacity={0.7}>
@@ -129,9 +170,24 @@ export default function SlotAssignModal({
             </View>
           ) : (
             <>
+              {existingAppointment ? (
+                <TouchableOpacity
+                  style={styles.removeBtn}
+                  onPress={removeMeeting}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={18}
+                    color={colors.danger}
+                  />
+                  <Text style={styles.removeText}>Remove this meeting</Text>
+                </TouchableOpacity>
+              ) : null}
+
               <TouchableOpacity
                 style={styles.breakBtn}
-                onPress={assignBreak}
+                onPress={saveBreak}
                 activeOpacity={0.85}
               >
                 <Ionicons name="cafe-outline" size={18} color={colors.gold} />
@@ -149,20 +205,35 @@ export default function SlotAssignModal({
                   data={availablePartners}
                   keyExtractor={(item) => item.id}
                   style={{ maxHeight: 320 }}
-                  renderItem={({ item }) => (
-                    <TouchableOpacity
-                      style={styles.partnerRow}
-                      onPress={() => assignPartner(item)}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={styles.partnerName}>{item.name}</Text>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={18}
-                        color={colors.textMuted}
-                      />
-                    </TouchableOpacity>
-                  )}
+                  renderItem={({ item }) => {
+                    const current =
+                      existingAppointment &&
+                      existingAppointment.supplierId === item.id;
+                    return (
+                      <TouchableOpacity
+                        style={[
+                          styles.partnerRow,
+                          current && styles.partnerRowCurrent,
+                        ]}
+                        onPress={() => saveWithPartner(item)}
+                        activeOpacity={0.8}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.partnerName}>{item.name}</Text>
+                          {isHeadlinePartner(item) ? (
+                            <Text style={styles.partnerCategory}>
+                              Headline Partner
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Ionicons
+                          name={current ? "checkmark-circle" : "chevron-forward"}
+                          size={18}
+                          color={current ? colors.gold : colors.textMuted}
+                        />
+                      </TouchableOpacity>
+                    );
+                  }}
                 />
               )}
             </>
@@ -216,6 +287,22 @@ const styles = StyleSheet.create({
     paddingVertical: 40,
     alignItems: "center",
   },
+  removeBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.danger,
+    borderRadius: 12,
+    paddingVertical: 12,
+    marginBottom: 10,
+  },
+  removeText: {
+    fontSize: typography.sm,
+    fontWeight: typography.bold,
+    color: colors.danger,
+  },
   breakBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -256,10 +343,19 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     backgroundColor: colors.background,
   },
+  partnerRowCurrent: {
+    borderColor: colors.gold,
+    backgroundColor: colors.surfaceWarm,
+  },
   partnerName: {
     fontSize: typography.md,
     fontWeight: typography.semibold,
     color: colors.textPrimary,
-    flex: 1,
+  },
+  partnerCategory: {
+    fontSize: typography.xs,
+    color: colors.gold,
+    fontWeight: typography.bold,
+    marginTop: 2,
   },
 });

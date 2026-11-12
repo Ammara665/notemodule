@@ -14,10 +14,6 @@ const useAppStore = create((set, get) => ({
   suppliers: [],
   setSuppliers: (suppliers) => set({ suppliers }),
 
-  // Speakers
-  speakers: [],
-  setSpeakers: (speakers) => set({ speakers }),
-
   // Panels (legacy) + Dental Groups
   panels: [],
   setPanels: (panels) => set({ panels }),
@@ -36,20 +32,17 @@ const useAppStore = create((set, get) => ({
   isAdminDelegates: false,
   isAdminSuppliers: false,
   isAdminSchedule: false,
-  isAdminSpeakers: false,
   isAdminPanel: false,
   isAdminAgenda: false,
   setAdminDelegates: (val) => set({ isAdminDelegates: val }),
   setAdminSuppliers: (val) => set({ isAdminSuppliers: val }),
   setAdminSchedule: (val) => set({ isAdminSchedule: val }),
-  setAdminSpeakers: (val) => set({ isAdminSpeakers: val }),
   setAdminPanel: (val) => set({ isAdminPanel: val }),
   setAdminAgenda: (val) => set({ isAdminAgenda: val }),
   resetAdminModes: () => set({
     isAdminDelegates: false,
     isAdminSuppliers: false,
     isAdminSchedule: false,
-    isAdminSpeakers: false,
     isAdminPanel: false,
     isAdminAgenda: false,
   }),
@@ -74,10 +67,6 @@ const useAppStore = create((set, get) => ({
       set({ isAdminSchedule: false });
       return;
     }
-    if (tabName === "speakers" && state.isAdminSpeakers) {
-      set({ isAdminSpeakers: false });
-      return;
-    }
     if ((tabName === "panel" || tabName === "dentalGroups") && state.isAdminPanel) {
       set({ isAdminPanel: false });
       return;
@@ -89,7 +78,6 @@ const useAppStore = create((set, get) => ({
     if (tabName === "delegates") set({ isAdminDelegates: true });
     if (tabName === "suppliers") set({ isAdminSuppliers: true });
     if (tabName === "schedule") set({ isAdminSchedule: true });
-    if (tabName === "speakers") set({ isAdminSpeakers: true });
     if (tabName === "panel" || tabName === "dentalGroups") set({ isAdminPanel: true });
   },
 
@@ -98,7 +86,6 @@ const useAppStore = create((set, get) => ({
     activeEvent: null,
     delegates: [],
     suppliers: [],
-    speakers: [],
     panels: [],
     dentalGroups: [],
     agenda: [],
@@ -106,7 +93,6 @@ const useAppStore = create((set, get) => ({
     isAdminDelegates: false,
     isAdminSuppliers: false,
     isAdminSchedule: false,
-    isAdminSpeakers: false,
     isAdminPanel: false,
     isAdminAgenda: false,
     pinModalVisible: false,

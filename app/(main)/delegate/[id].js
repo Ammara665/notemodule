@@ -20,17 +20,10 @@ import {
   deleteAppointment,
   clearDentalGroupSlot,
 } from "../../../src/firebase/firestoreService";
-
-const MEETING_SLOTS = [
-  { slotNumber: 1, slotTime: "10:20 - 10:40" },
-  { slotNumber: 2, slotTime: "10:45 - 11:05" },
-  { slotNumber: 3, slotTime: "11:55 - 12:15" },
-  { slotNumber: 4, slotTime: "12:20 - 12:40" },
-  { slotNumber: 5, slotTime: "14:20 - 14:40" },
-  { slotNumber: 6, slotTime: "14:45 - 15:05" },
-  { slotNumber: 7, slotTime: "15:55 - 16:15" },
-  { slotNumber: 8, slotTime: "16:20 - 16:40" },
-];
+import {
+  MEETING_SLOTS,
+  sameSlot,
+} from "../../../src/constants/meetingSlots";
 
 export default function DelegateDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -107,8 +100,6 @@ export default function DelegateDetailScreen() {
     );
   }
 
-  const progressWidth = (delegateAppointments.length / 8) * 100 + "%";
-
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       <AppHeader
@@ -121,10 +112,13 @@ export default function DelegateDetailScreen() {
         <View style={styles.profileSection}>
           <View style={styles.profileRow}>
             {delegate.photo ? (
-              <Image
-                source={{ uri: delegate.photo }}
-                style={styles.avatar}
-              />
+              <View style={styles.avatarWrap}>
+                <Image
+                  source={{ uri: delegate.photo }}
+                  style={styles.avatar}
+                  resizeMode="cover"
+                />
+              </View>
             ) : (
               <View style={styles.avatarFallback}>
                 <Text style={styles.avatarLetter}>
@@ -134,7 +128,15 @@ export default function DelegateDetailScreen() {
             )}
 
             <View style={styles.profileInfo}>
-              <Text style={styles.name}>{delegate.name}</Text>
+              <View style={styles.nameRow}>
+                <Text style={styles.name}>{delegate.name}</Text>
+                {delegate.isSpeaker === true ||
+                delegate.isSpeaker === "true" ? (
+                  <View style={styles.speakerTag}>
+                    <Text style={styles.speakerTagText}>Speaker</Text>
+                  </View>
+                ) : null}
+              </View>
               {delegate.jobTitle ? (
                 <Text style={styles.jobTitle}>{delegate.jobTitle}</Text>
               ) : null}
@@ -155,29 +157,27 @@ export default function DelegateDetailScreen() {
           </View>
         </View>
 
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Meetings Scheduled</Text>
-            <Text style={styles.summaryValue}>
-              {delegateAppointments.length + "/8"}
-            </Text>
-          </View>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: progressWidth }]} />
-          </View>
-        </View>
-
         <View style={styles.scheduleSection}>
           <Text style={styles.sectionTitle}>Meeting Schedule</Text>
 
-          {MEETING_SLOTS.map((slot) => {
-            const appointment = delegateAppointments.find(
-              (a) => a.slotNumber === slot.slotNumber
+          {MEETING_SLOTS.map((slot, index) => {
+            const appointment = delegateAppointments.find((a) =>
+              sameSlot(
+                a.slotNumber,
+                a.slotTime,
+                slot.slotNumber,
+                slot.slotTime
+              )
             );
 
             return (
               <View key={slot.slotNumber} style={styles.slotRow}>
-                <Text style={styles.timeLabel}>{slot.slotTime}</Text>
+                <View style={styles.timeCol}>
+                  <Text style={styles.timeLabel}>
+                    {"Meeting " + (index + 1)}
+                  </Text>
+                  <Text style={styles.timeLabel}>{slot.slotTime}</Text>
+                </View>
 
                 {appointment ? (
                   isAdminDelegates ? (
@@ -344,10 +344,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 16,
   },
-  avatar: {
+  avatarWrap: {
     width: 80,
     height: 80,
     borderRadius: 40,
+    overflow: "hidden",
+    backgroundColor: colors.surfaceWarm,
+  },
+  avatar: {
+    width: 80,
+    height: 80,
   },
   avatarFallback: {
     width: 80,
@@ -365,10 +371,30 @@ const styles = StyleSheet.create({
   profileInfo: {
     flex: 1,
   },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  speakerTag: {
+    backgroundColor: "#fffbeb",
+    borderWidth: 1,
+    borderColor: colors.gold,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  speakerTagText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.gold,
+  },
   name: {
     fontSize: typography.xl,
     fontWeight: typography.bold,
     color: colors.primary,
+    flexShrink: 1,
   },
   jobTitle: {
     fontSize: typography.md,
@@ -390,42 +416,9 @@ const styles = StyleSheet.create({
     fontSize: typography.sm,
     color: colors.textMuted,
   },
-  summaryCard: {
-    margin: 16,
-    backgroundColor: colors.surfaceWarm,
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  summaryLabel: {
-    fontSize: typography.sm,
-    fontWeight: typography.bold,
-    color: colors.primary,
-  },
-  summaryValue: {
-    fontSize: typography.sm,
-    fontWeight: typography.bold,
-    color: colors.gold,
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.border,
-    marginTop: 10,
-    overflow: "hidden",
-  },
-  progressFill: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.gold,
-  },
   scheduleSection: {
     paddingHorizontal: 16,
+    paddingTop: 16,
   },
   sectionTitle: {
     fontSize: typography.md,
@@ -439,8 +432,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 10,
   },
-  timeLabel: {
+  timeCol: {
     width: 90,
+  },
+  timeLabel: {
     fontSize: typography.xs,
     color: colors.textMuted,
   },

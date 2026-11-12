@@ -16,11 +16,15 @@ import { colors } from "../../../src/constants/colors";
 import { typography } from "../../../src/constants/typography";
 import QuickAssignModal from "../../../src/components/QuickAssignModal";
 import AppHeader from "../../../src/components/AppHeader";
+import { deleteAppointment } from "../../../src/firebase/firestoreService";
 import {
-  deleteAppointment,
-  clearDentalGroupSlot,
-} from "../../../src/firebase/firestoreService";
-import { MEETING_SLOTS } from "../../../src/constants/meetingSlots";
+  MEETING_SLOTS,
+  sameSlot,
+} from "../../../src/constants/meetingSlots";
+import {
+  getSupplierLogoResizeMode,
+  getSupplierLogoSource,
+} from "../../../src/constants/headlinePartner";
 
 export default function SupplierDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -35,60 +39,51 @@ export default function SupplierDetailScreen() {
   const supplier = suppliers.find((s) => s.id === id);
   const supplierAppointments = appointments.filter((a) => a.supplierId === id);
 
-  function getSlotDisplay(slotNumber) {
-    const slotAppts = supplierAppointments.filter(
-      (a) => a.slotNumber === slotNumber
+  function getSlotDisplay(slotNumber, slotTime) {
+    const slotAppts = supplierAppointments.filter((a) =>
+      sameSlot(a.slotNumber, a.slotTime, slotNumber, slotTime)
     );
     if (slotAppts.length === 0) return null;
 
-    const groupAppt = slotAppts.find((a) => a.dentalGroupId);
-    if (groupAppt) {
-      const group = dentalGroups.find((g) => g.id === groupAppt.dentalGroupId);
-      return {
-        kind: "dentalGroup",
-        sample: groupAppt,
-        title:
-          groupAppt.dentalGroupName ||
-          group?.name ||
-          groupAppt.personOrganisation ||
-          "Dental Group",
-        subtitle:
-          slotAppts.length +
-          " delegate" +
-          (slotAppts.length === 1 ? "" : "s"),
-        tag: "Dental Group",
-      };
-    }
-
     const appointment = slotAppts[0];
+    const group = appointment.dentalGroupId
+      ? dentalGroups.find((g) => g.id === appointment.dentalGroupId)
+      : null;
+    const isSpeaker = appointment.personType === "speaker";
+    const names = [
+      ...new Set(
+        slotAppts
+          .map((a) => a.personName || a.delegateName)
+          .filter(Boolean)
+      ),
+    ];
     return {
-      kind: appointment.personType === "speaker" ? "speaker" : "other",
+      kind: isSpeaker ? "speaker" : "delegate",
       sample: appointment,
-      title: appointment.personName || appointment.delegateName || "—",
-      subtitle: appointment.personOrganisation || "",
-      tag: appointment.personType === "speaker" ? "Speaker" : null,
+      allAppointments: slotAppts,
+      title: names.join(", ") || "—",
+      subtitle:
+        appointment.dentalGroupName ||
+        group?.name ||
+        appointment.personOrganisation ||
+        "",
+      tag: isSpeaker
+        ? "Speaker"
+        : group || appointment.dentalGroupId
+          ? "Dental Group"
+          : null,
     };
   }
-
-  const filledSlots = MEETING_SLOTS.filter(
-    (slot) => getSlotDisplay(slot.slotNumber) !== null
-  ).length;
 
   function handleDeleteSlot(display) {
     const appointment = display.sample;
     Alert.alert(
       "Remove Meeting",
-      display.kind === "dentalGroup"
-        ? "Remove meeting with " +
-            display.title +
-            " (all nested delegates) at " +
-            appointment.slotTime +
-            "?"
-        : "Remove meeting with " +
-            display.title +
-            " at " +
-            appointment.slotTime +
-            "?",
+      "Remove meeting with " +
+        display.title +
+        " at " +
+        appointment.slotTime +
+        "?",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -96,20 +91,18 @@ export default function SupplierDetailScreen() {
           style: "destructive",
           onPress: async () => {
             try {
-              if (display.kind === "dentalGroup" && appointment.dentalGroupId) {
-                await clearDentalGroupSlot({
-                  dentalGroupId: appointment.dentalGroupId,
-                  slotNumber: appointment.slotNumber,
-                  appointments,
-                });
-              } else {
+              const toRemove = display.allAppointments || [appointment];
+              for (const item of toRemove) {
                 await deleteAppointment({
-                  id: appointment.id,
-                  delegateId: appointment.personId || appointment.delegateId,
-                  supplierId: appointment.supplierId,
-                  slotNumber: appointment.slotNumber,
-                  personType: appointment.personType || "delegate",
-                  personId: appointment.personId || appointment.delegateId,
+                  id: item.id,
+                  delegateId: item.personId || item.delegateId,
+                  supplierId: item.supplierId,
+                  slotNumber: item.slotNumber,
+                  slotTime: item.slotTime,
+                  eventId: item.eventId,
+                  personType: item.personType || "delegate",
+                  personId: item.personId || item.delegateId,
+                  isBreak: !!item.isBreak,
                 });
               }
             } catch (e) {
@@ -132,8 +125,6 @@ export default function SupplierDetailScreen() {
     );
   }
 
-  const progressWidth = (filledSlots / 8) * 100 + "%";
-
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
       <AppHeader showBack onBackPress={() => router.replace("/(main)/suppliers")} showEdit={false} />
@@ -141,8 +132,14 @@ export default function SupplierDetailScreen() {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.profileSection}>
           <View style={styles.profileRow}>
-            {supplier.logo ? (
-              <Image source={{ uri: supplier.logo }} style={styles.logo} />
+            {getSupplierLogoSource(supplier) ? (
+              <View style={styles.logoWrap}>
+                <Image
+                  source={getSupplierLogoSource(supplier)}
+                  style={styles.logo}
+                  resizeMode={getSupplierLogoResizeMode(supplier)}
+                />
+              </View>
             ) : (
               <View style={styles.logoFallback}>
                 <Text style={styles.logoLetter}>
@@ -158,36 +155,27 @@ export default function SupplierDetailScreen() {
                   <Text style={styles.categoryText}>{supplier.category}</Text>
                 </View>
               ) : null}
-              {supplier.description ? (
-                <Text style={styles.description} numberOfLines={3}>
-                  {supplier.description}
-                </Text>
-              ) : null}
             </View>
           </View>
-        </View>
-
-        <View style={styles.summaryCard}>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Meeting Slots</Text>
-            <Text style={styles.summaryValue}>
-              {filledSlots + "/8 filled"}
-            </Text>
-          </View>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: progressWidth }]} />
-          </View>
+          {supplier.description ? (
+            <Text style={styles.description}>{supplier.description}</Text>
+          ) : null}
         </View>
 
         <View style={styles.scheduleSection}>
           <Text style={styles.sectionTitle}>Meeting Schedule</Text>
 
-          {MEETING_SLOTS.map((slot) => {
-            const display = getSlotDisplay(slot.slotNumber);
+          {MEETING_SLOTS.map((slot, index) => {
+            const display = getSlotDisplay(slot.slotNumber, slot.slotTime);
 
             return (
               <View key={slot.slotNumber} style={styles.slotRow}>
-                <Text style={styles.timeLabel}>{slot.slotTime}</Text>
+                <View style={styles.timeCol}>
+                  <Text style={styles.timeLabel}>
+                    {"Meeting " + (index + 1)}
+                  </Text>
+                  <Text style={styles.timeLabel}>{slot.slotTime}</Text>
+                </View>
 
                 {display ? (
                   isAdminSuppliers ? (
@@ -331,15 +319,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 16,
   },
+  logoWrap: {
+    width: 96,
+    height: 96,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: colors.surfaceWarm,
+  },
   logo: {
-    width: 80,
-    height: 80,
-    borderRadius: 10,
+    width: 96,
+    height: 96,
   },
   logoFallback: {
-    width: 80,
-    height: 80,
-    borderRadius: 10,
+    width: 96,
+    height: 96,
+    borderRadius: 12,
     backgroundColor: colors.surfaceWarm,
     alignItems: "center",
     justifyContent: "center",
@@ -375,44 +369,12 @@ const styles = StyleSheet.create({
   description: {
     fontSize: typography.sm,
     color: colors.textMuted,
-    marginTop: 6,
-  },
-  summaryCard: {
-    margin: 16,
-    backgroundColor: colors.surfaceWarm,
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  summaryLabel: {
-    fontSize: typography.sm,
-    fontWeight: typography.bold,
-    color: colors.primary,
-  },
-  summaryValue: {
-    fontSize: typography.sm,
-    fontWeight: typography.bold,
-    color: colors.gold,
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.border,
-    marginTop: 10,
-    overflow: "hidden",
-  },
-  progressFill: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.gold,
+    marginTop: 14,
+    lineHeight: 20,
   },
   scheduleSection: {
     paddingHorizontal: 16,
+    paddingTop: 16,
   },
   sectionTitle: {
     fontSize: typography.md,
@@ -426,8 +388,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginBottom: 10,
   },
-  timeLabel: {
+  timeCol: {
     width: 90,
+  },
+  timeLabel: {
     fontSize: typography.xs,
     color: colors.textMuted,
   },

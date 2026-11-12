@@ -10,10 +10,10 @@ import { typography } from "../../src/constants/typography";
 import {
   listenToDelegates,
   listenToSuppliers,
-  listenToSpeakers,
   listenToAppointments,
   listenToDentalGroups,
   listenToAgenda,
+  ensureHeadlinePartner,
 } from "../../src/firebase/firestoreService";
 
 function TabLabel({ focused, children }) {
@@ -37,7 +37,6 @@ export default function MainLayout() {
   const activeEvent = useAppStore((state) => state.activeEvent);
   const setDelegates = useAppStore((state) => state.setDelegates);
   const setSuppliers = useAppStore((state) => state.setSuppliers);
-  const setSpeakers = useAppStore((state) => state.setSpeakers);
   const setAppointments = useAppStore((state) => state.setAppointments);
   const setDentalGroups = useAppStore((state) => state.setDentalGroups);
   const setAgenda = useAppStore((state) => state.setAgenda);
@@ -59,11 +58,14 @@ export default function MainLayout() {
     const unsubs = [
       listenToDelegates(activeEvent.id, setDelegates),
       listenToSuppliers(activeEvent.id, setSuppliers),
-      listenToSpeakers(activeEvent.id, setSpeakers),
       listenToAppointments(activeEvent.id, setAppointments),
       listenToDentalGroups(activeEvent.id, setDentalGroups),
       listenToAgenda(activeEvent.id, setAgenda),
     ];
+
+    ensureHeadlinePartner(activeEvent.id, {
+      description: activeEvent.headlinePartnerDescription || "",
+    }).catch(() => {});
 
     return () => {
       unsubs.forEach((unsub) => {
@@ -74,7 +76,6 @@ export default function MainLayout() {
     activeEvent?.id,
     setDelegates,
     setSuppliers,
-    setSpeakers,
     setAppointments,
     setDentalGroups,
     setAgenda,
@@ -126,13 +127,6 @@ export default function MainLayout() {
           }}
         />
         <Tabs.Screen
-          name="speakers"
-          options={{
-            href: null,
-            headerShown: false,
-          }}
-        />
-        <Tabs.Screen
           name="dental-group/[id]"
           options={{
             href: null,
@@ -155,13 +149,6 @@ export default function MainLayout() {
         />
         <Tabs.Screen
           name="delegate/[id]"
-          options={{
-            href: null,
-            headerShown: false,
-          }}
-        />
-        <Tabs.Screen
-          name="speaker/[id]"
           options={{
             href: null,
             headerShown: false,

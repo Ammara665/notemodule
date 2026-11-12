@@ -9,6 +9,8 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Platform,
+  Switch,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
@@ -25,24 +27,49 @@ function newLocalMember() {
     name: "",
     jobTitle: "",
     photo: "",
+    isSpeaker: false,
   };
+}
+
+function hydrateMembers(group, delegates) {
+  const existing = (group.memberIds || [])
+    .map((id) => delegates.find((d) => d.id === id))
+    .filter(Boolean);
+  const linked =
+    existing.length > 0
+      ? existing
+      : delegates.filter((d) => d.dentalGroupId === group.id);
+
+  if (linked.length === 0) return [newLocalMember()];
+
+  return linked.map((d) => ({
+    localKey: d.id,
+    delegateId: d.id,
+    name: d.name || "",
+    jobTitle: d.jobTitle || "",
+    photo: d.photo || "",
+    isSpeaker: d.isSpeaker === true || d.isSpeaker === "true",
+  }));
 }
 
 export default function DentalGroupModal({ visible, onClose, group }) {
   const activeEvent = useAppStore((state) => state.activeEvent);
-  const delegates = useAppStore((state) => state.delegates);
 
   const [name, setName] = useState("");
   const [logo, setLogo] = useState("");
   const [practicesCount, setPracticesCount] = useState("");
-  const [location, setLocation] = useState("");
   const [members, setMembers] = useState([newLocalMember()]);
   const [loading, setLoading] = useState(false);
 
   const isEditing = group !== null;
+  const groupId = group?.id || null;
 
+  // Hydrate only when the modal opens / group changes — NOT on every delegates snapshot
+  // (live store updates were resetting fields, dismissing the keyboard, and janking scroll).
   useEffect(() => {
     if (!visible) return;
+
+    const delegates = useAppStore.getState().delegates || [];
 
     if (group) {
       setName(group.name || "");
@@ -52,33 +79,15 @@ export default function DentalGroupModal({ visible, onClose, group }) {
           ? String(group.practicesCount)
           : ""
       );
-      setLocation(group.location || "");
-      const existing = (group.memberIds || [])
-        .map((id) => delegates.find((d) => d.id === id))
-        .filter(Boolean);
-      const linked =
-        existing.length > 0
-          ? existing
-          : delegates.filter((d) => d.dentalGroupId === group.id);
-      setMembers(
-        linked.length > 0
-          ? linked.map((d) => ({
-              localKey: d.id,
-              delegateId: d.id,
-              name: d.name || "",
-              jobTitle: d.jobTitle || "",
-              photo: d.photo || "",
-            }))
-          : [newLocalMember()]
-      );
+      setMembers(hydrateMembers(group, delegates));
     } else {
       setName("");
       setLogo("");
       setPracticesCount("");
-      setLocation("");
       setMembers([newLocalMember()]);
     }
-  }, [visible, group, delegates]);
+    setLoading(false);
+  }, [visible, groupId]);
 
   function updateMember(localKey, patch) {
     setMembers((prev) =>
@@ -117,7 +126,6 @@ export default function DentalGroupModal({ visible, onClose, group }) {
           name: name.trim(),
           logo: logo.trim(),
           practicesCount: practicesCount.trim(),
-          location: location.trim(),
           eventId: activeEvent.id,
         },
         members: validMembers,
@@ -159,8 +167,11 @@ export default function DentalGroupModal({ visible, onClose, group }) {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             enableOnAndroid
-            extraScrollHeight={0}
-            extraHeight={0}
+            enableAutomaticScroll
+            enableResetScrollToCoords={false}
+            keyboardOpeningTime={0}
+            extraScrollHeight={Platform.OS === "ios" ? 40 : 100}
+            extraHeight={Platform.OS === "ios" ? 40 : 100}
             contentContainerStyle={styles.scrollContent}
           >
             <View style={styles.field}>
@@ -181,6 +192,7 @@ export default function DentalGroupModal({ visible, onClose, group }) {
               onChange={setLogo}
               folder="dentalGroups"
               disabled={loading}
+              allowsEditing={false}
             />
 
             <View style={styles.field}>
@@ -192,18 +204,6 @@ export default function DentalGroupModal({ visible, onClose, group }) {
                 placeholder="e.g. 12"
                 placeholderTextColor={colors.textMuted}
                 keyboardType="number-pad"
-                editable={!loading}
-              />
-            </View>
-
-            <View style={styles.field}>
-              <Text style={styles.label}>Location</Text>
-              <TextInput
-                style={styles.input}
-                value={location}
-                onChangeText={setLocation}
-                placeholder="e.g. Dallas, Texas"
-                placeholderTextColor={colors.textMuted}
                 editable={!loading}
               />
             </View>
@@ -270,6 +270,23 @@ export default function DentalGroupModal({ visible, onClose, group }) {
                   folder="delegates"
                   disabled={loading}
                 />
+                <View style={styles.speakerRow}>
+                  <View style={styles.speakerCopy}>
+                    <Text style={styles.label}>Also a speaker</Text>
+                    <Text style={styles.speakerHint}>
+                      Show a Speaker tag on this delegate
+                    </Text>
+                  </View>
+                  <Switch
+                    value={!!member.isSpeaker}
+                    onValueChange={(value) =>
+                      updateMember(member.localKey, { isSpeaker: value })
+                    }
+                    disabled={loading}
+                    trackColor={{ false: colors.border, true: colors.goldLight }}
+                    thumbColor={member.isSpeaker ? colors.gold : colors.surface}
+                  />
+                </View>
               </View>
             ))}
 
@@ -329,7 +346,8 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   scrollContent: {
-    paddingBottom: 8,
+    paddingBottom: 24,
+    flexGrow: 1,
   },
   field: {
     marginBottom: 16,
@@ -385,6 +403,21 @@ const styles = StyleSheet.create({
     fontSize: typography.sm,
     fontWeight: typography.bold,
     color: colors.textSecondary,
+  },
+  speakerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginTop: 12,
+  },
+  speakerCopy: {
+    flex: 1,
+  },
+  speakerHint: {
+    fontSize: typography.xs,
+    color: colors.textMuted,
+    marginTop: 2,
   },
   saveButton: {
     backgroundColor: colors.gold,

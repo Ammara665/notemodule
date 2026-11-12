@@ -41,11 +41,6 @@ export default function HomeScreen() {
       route: "/(main)/schedule",
     },
     {
-      title: "Speakers",
-      icon: "mic-outline",
-      route: "/(main)/speakers",
-    },
-    {
       title: "Dental Groups",
       icon: "tooth-outline",
       iconSet: "material",

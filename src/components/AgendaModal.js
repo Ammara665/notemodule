@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Image,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,17 +20,33 @@ import { typography } from "../constants/typography";
 
 const TYPE_OPTIONS = ["session", "meeting", "break", "social"];
 
+function isSpeakerDelegate(delegate) {
+  return delegate.isSpeaker === true || delegate.isSpeaker === "true";
+}
+
 export default function AgendaModal({ visible, onClose, item }) {
   const [title, setTitle] = useState("");
   const [time, setTime] = useState("");
   const [type, setType] = useState("session");
   const [description, setDescription] = useState("");
   const [sortOrder, setSortOrder] = useState("");
+  const [selectedSpeakerIds, setSelectedSpeakerIds] = useState([]);
   const [loading, setLoading] = useState(false);
   const activeEvent = useAppStore((state) => state.activeEvent);
   const agenda = useAppStore((state) => state.agenda);
+  const delegates = useAppStore((state) => state.delegates);
 
   const isEditing = item !== null;
+
+  const speakerDelegates = useMemo(
+    () => (delegates || []).filter(isSpeakerDelegate),
+    [delegates]
+  );
+
+  const showSpeakerPicker =
+    isEditing &&
+    (String(type || "").toLowerCase() === "session" ||
+      String(title || "").toLowerCase().includes("content session"));
 
   useEffect(() => {
     if (item) {
@@ -42,11 +59,13 @@ export default function AgendaModal({ visible, onClose, item }) {
           ? String(item.sortOrder)
           : ""
       );
+      setSelectedSpeakerIds(item.speakerIds || []);
     } else {
       setTitle("");
       setTime("");
       setType("session");
       setDescription("");
+      setSelectedSpeakerIds([]);
       const nextOrder =
         agenda.length > 0
           ? Math.max(...agenda.map((a) => a.sortOrder || 0)) + 1
@@ -70,6 +89,19 @@ export default function AgendaModal({ visible, onClose, item }) {
         description: description.trim(),
         sortOrder: Number(sortOrder) || 0,
       };
+
+      if (showSpeakerPicker) {
+        data.speakerIds = selectedSpeakerIds;
+        data.speakers = selectedSpeakerIds
+          .map((id) => speakerDelegates.find((d) => d.id === id))
+          .filter(Boolean)
+          .map((d) => ({
+            id: d.id,
+            name: d.name || "",
+            photo: d.photo || "",
+            jobTitle: d.jobTitle || "",
+          }));
+      }
 
       if (isEditing) {
         await updateAgenda(item.id, data);
@@ -200,6 +232,74 @@ export default function AgendaModal({ visible, onClose, item }) {
               />
             </View>
 
+            {showSpeakerPicker ? (
+              <View style={styles.field}>
+                <Text style={styles.label}>Speakers</Text>
+                {speakerDelegates.length === 0 ? (
+                  <Text style={styles.speakerEmpty}>
+                    Mark delegates as speakers on the Delegates screen first.
+                  </Text>
+                ) : (
+                  speakerDelegates.map((person) => {
+                    const selected = selectedSpeakerIds.includes(person.id);
+                    return (
+                      <TouchableOpacity
+                        key={person.id}
+                        style={[
+                          styles.personCard,
+                          selected && styles.personCardSelected,
+                        ]}
+                        onPress={() => {
+                          if (loading) return;
+                          setSelectedSpeakerIds((prev) =>
+                            prev.includes(person.id)
+                              ? prev.filter((id) => id !== person.id)
+                              : [...prev, person.id]
+                          );
+                        }}
+                        activeOpacity={0.8}
+                        disabled={loading}
+                      >
+                        {person.photo ? (
+                          <Image
+                            source={{ uri: person.photo }}
+                            style={styles.avatar}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={styles.avatarFallback}>
+                            <Text style={styles.avatarLetter}>
+                              {(person.name || "?").charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+                        )}
+                        <View style={styles.personInfo}>
+                          <View style={styles.nameRow}>
+                            <Text style={styles.personName} numberOfLines={1}>
+                              {person.name}
+                            </Text>
+                            <View style={styles.speakerTag}>
+                              <Text style={styles.speakerTagText}>Speaker</Text>
+                            </View>
+                          </View>
+                          {person.jobTitle ? (
+                            <Text style={styles.personJob} numberOfLines={1}>
+                              {person.jobTitle}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Ionicons
+                          name={selected ? "checkbox" : "square-outline"}
+                          size={22}
+                          color={selected ? colors.gold : colors.textMuted}
+                        />
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </View>
+            ) : null}
+
             <TouchableOpacity
               style={[styles.saveButton, loading && styles.saveButtonDisabled]}
               onPress={handleSave}
@@ -279,6 +379,76 @@ const styles = StyleSheet.create({
   descriptionInput: {
     height: 100,
     textAlignVertical: "top",
+  },
+  speakerEmpty: {
+    fontSize: typography.sm,
+    color: colors.textMuted,
+  },
+  personCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    marginBottom: 10,
+  },
+  personCardSelected: {
+    borderColor: colors.gold,
+    backgroundColor: "#fffbeb",
+  },
+  avatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+  },
+  avatarFallback: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.surfaceWarm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarLetter: {
+    fontSize: typography.md,
+    fontWeight: typography.bold,
+    color: colors.textSecondary,
+  },
+  personInfo: {
+    flex: 1,
+  },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  personName: {
+    fontSize: typography.md,
+    fontWeight: typography.bold,
+    color: colors.primary,
+    flexShrink: 1,
+  },
+  speakerTag: {
+    backgroundColor: "#fffbeb",
+    borderWidth: 1,
+    borderColor: colors.gold,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  speakerTagText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.gold,
+  },
+  personJob: {
+    fontSize: typography.sm,
+    color: colors.textSecondary,
+    marginTop: 2,
   },
   typeRow: {
     flexDirection: "row",

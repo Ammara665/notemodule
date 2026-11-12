@@ -9,6 +9,8 @@ import {
   TextInput,
   ActivityIndicator,
   Alert,
+  Platform,
+  Switch,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
@@ -18,29 +20,60 @@ import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
 import PhotoUploadField from "./PhotoUploadField";
 
+function AppField({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  keyboardType,
+  autoCapitalize,
+  editable = true,
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        style={styles.input}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={colors.textMuted}
+        keyboardType={keyboardType || "default"}
+        autoCapitalize={autoCapitalize || "sentences"}
+        editable={editable}
+      />
+    </View>
+  );
+}
+
 export default function DelegateModal({ visible, onClose, delegate }) {
   const [name, setName] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [organisation, setOrganisation] = useState("");
   const [photo, setPhoto] = useState("");
+  const [isSpeaker, setIsSpeaker] = useState(false);
   const [loading, setLoading] = useState(false);
   const activeEvent = useAppStore((state) => state.activeEvent);
 
   const isEditing = delegate !== null;
 
   useEffect(() => {
+    if (!visible) return;
+
     if (delegate) {
       setName(delegate.name || "");
       setJobTitle(delegate.jobTitle || "");
       setOrganisation(delegate.organisation || "");
       setPhoto(delegate.photo || "");
+      setIsSpeaker(delegate.isSpeaker === true || delegate.isSpeaker === "true");
     } else {
       setName("");
       setJobTitle("");
       setOrganisation("");
       setPhoto("");
+      setIsSpeaker(false);
     }
-  }, [delegate, visible]);
+  }, [delegate?.id, visible]);
 
   async function handleSave() {
     if (name.trim() === "") {
@@ -56,6 +89,7 @@ export default function DelegateModal({ visible, onClose, delegate }) {
         organisation: organisation.trim(),
         phone: isEditing ? delegate.phone || "" : "",
         photo: photo.trim(),
+        isSpeaker,
       };
 
       if (isEditing) {
@@ -75,31 +109,6 @@ export default function DelegateModal({ visible, onClose, delegate }) {
   function handleClose() {
     if (loading) return;
     onClose();
-  }
-
-  function AppField({
-    label,
-    value,
-    onChangeText,
-    placeholder,
-    keyboardType,
-    autoCapitalize,
-  }) {
-    return (
-      <View style={styles.field}>
-        <Text style={styles.label}>{label}</Text>
-        <TextInput
-          style={styles.input}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={colors.textMuted}
-          keyboardType={keyboardType || "default"}
-          autoCapitalize={autoCapitalize || "sentences"}
-          editable={!loading}
-        />
-      </View>
-    );
   }
 
   return (
@@ -126,8 +135,11 @@ export default function DelegateModal({ visible, onClose, delegate }) {
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             enableOnAndroid
-            extraScrollHeight={0}
-            extraHeight={0}
+            enableAutomaticScroll
+            enableResetScrollToCoords={false}
+            keyboardOpeningTime={0}
+            extraScrollHeight={Platform.OS === "ios" ? 40 : 80}
+            extraHeight={Platform.OS === "ios" ? 40 : 80}
             contentContainerStyle={styles.scrollContent}
           >
             <AppField
@@ -136,6 +148,7 @@ export default function DelegateModal({ visible, onClose, delegate }) {
               onChangeText={setName}
               placeholder="Enter delegate name"
               autoCapitalize="words"
+              editable={!loading}
             />
             <AppField
               label="Job Title"
@@ -143,6 +156,7 @@ export default function DelegateModal({ visible, onClose, delegate }) {
               onChangeText={setJobTitle}
               placeholder="e.g. Practice Owner"
               autoCapitalize="words"
+              editable={!loading}
             />
             <AppField
               label="Organisation"
@@ -150,6 +164,7 @@ export default function DelegateModal({ visible, onClose, delegate }) {
               onChangeText={setOrganisation}
               placeholder="e.g. Smile Dental Group"
               autoCapitalize="words"
+              editable={!loading}
             />
             <PhotoUploadField
               label="Photo"
@@ -158,6 +173,22 @@ export default function DelegateModal({ visible, onClose, delegate }) {
               folder="delegates"
               disabled={loading}
             />
+
+            <View style={styles.speakerRow}>
+              <View style={styles.speakerCopy}>
+                <Text style={styles.label}>Also a speaker</Text>
+                <Text style={styles.speakerHint}>
+                  Show a Speaker tag on this delegate's card
+                </Text>
+              </View>
+              <Switch
+                value={isSpeaker}
+                onValueChange={setIsSpeaker}
+                disabled={loading}
+                trackColor={{ false: colors.border, true: colors.goldLight }}
+                thumbColor={isSpeaker ? colors.gold : colors.surface}
+              />
+            </View>
 
             <TouchableOpacity
               style={[styles.saveButton, loading && styles.saveButtonDisabled]}
@@ -215,7 +246,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   scrollContent: {
-    paddingBottom: 4,
+    paddingBottom: 24,
   },
   field: {
     marginBottom: 16,
@@ -235,6 +266,22 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     fontSize: typography.md,
     color: colors.textPrimary,
+  },
+  speakerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 16,
+    paddingVertical: 8,
+  },
+  speakerCopy: {
+    flex: 1,
+  },
+  speakerHint: {
+    fontSize: typography.xs,
+    color: colors.textMuted,
+    marginTop: 2,
   },
   saveButton: {
     backgroundColor: colors.gold,

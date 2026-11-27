@@ -8,7 +8,6 @@ import {
   Pressable,
   TextInput,
   ActivityIndicator,
-  Alert,
   Platform,
   Switch,
 } from "react-native";
@@ -18,6 +17,8 @@ import { addDelegate, updateDelegate } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 import PhotoUploadField from "./PhotoUploadField";
 
 function AppField({
@@ -77,7 +78,7 @@ export default function DelegateModal({ visible, onClose, delegate }) {
 
   async function handleSave() {
     if (name.trim() === "") {
-      Alert.alert("Required", "Please enter delegate name");
+      showAlert("Required", "Please enter delegate name");
       return;
     }
 
@@ -102,7 +103,7 @@ export default function DelegateModal({ visible, onClose, delegate }) {
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message);
+      showAlert("Error", e.message);
     }
   }
 
@@ -117,8 +118,9 @@ export default function DelegateModal({ visible, onClose, delegate }) {
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
 
@@ -264,7 +266,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: typography.md,
+    fontSize: Platform.select({ web: 16, default: typography.md }),
     color: colors.textPrimary,
   },
   speakerRow: {

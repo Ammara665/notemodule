@@ -8,7 +8,6 @@ import {
   Pressable,
   TextInput,
   ActivityIndicator,
-  Alert,
   Platform,
   Switch,
 } from "react-native";
@@ -18,6 +17,8 @@ import { saveDentalGroupWithMembers } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 import PhotoUploadField from "./PhotoUploadField";
 
 function newLocalMember() {
@@ -104,17 +105,17 @@ export default function DentalGroupModal({ visible, onClose, group }) {
 
   async function handleSave() {
     if (!name.trim()) {
-      Alert.alert("Required", "Please enter dental group name");
+      showAlert("Required", "Please enter dental group name");
       return;
     }
     if (!activeEvent?.id) {
-      Alert.alert("Error", "No active event found");
+      showAlert("Error", "No active event found");
       return;
     }
 
     const validMembers = members.filter((m) => (m.name || "").trim());
     if (validMembers.length === 0) {
-      Alert.alert("Required", "Add at least one delegate for this dental group");
+      showAlert("Required", "Add at least one delegate for this dental group");
       return;
     }
 
@@ -135,7 +136,7 @@ export default function DentalGroupModal({ visible, onClose, group }) {
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message);
+      showAlert("Error", e.message);
     }
   }
 
@@ -150,8 +151,9 @@ export default function DentalGroupModal({ visible, onClose, group }) {
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
           <View style={styles.header}>
@@ -365,7 +367,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: typography.md,
+    fontSize: Platform.select({ web: 16, default: typography.md }),
     color: colors.textPrimary,
   },
   membersHeader: {

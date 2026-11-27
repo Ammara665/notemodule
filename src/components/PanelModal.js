@@ -8,7 +8,7 @@ import {
   Pressable,
   TextInput,
   ActivityIndicator,
-  Alert,
+  Platform,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,6 +17,8 @@ import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
 import PhotoUploadField from "./PhotoUploadField";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 
 export default function PanelModal({ visible, onClose, panel }) {
   const [title, setTitle] = useState("");
@@ -44,7 +46,7 @@ export default function PanelModal({ visible, onClose, panel }) {
 
   async function handleSave() {
     if (title.trim() === "") {
-      Alert.alert("Required", "Please enter panel title");
+      showAlert("Required", "Please enter panel title");
       return;
     }
 
@@ -67,7 +69,7 @@ export default function PanelModal({ visible, onClose, panel }) {
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message);
+      showAlert("Error", e.message);
     }
   }
 
@@ -111,8 +113,9 @@ export default function PanelModal({ visible, onClose, panel }) {
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
 
@@ -235,7 +238,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: typography.md,
+    fontSize: Platform.select({ web: 16, default: typography.md }),
     color: colors.textPrimary,
   },
   multilineInput: {

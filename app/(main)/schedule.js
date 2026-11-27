@@ -5,7 +5,6 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -20,11 +19,13 @@ import {
   MEETING_SLOTS,
   toSlotNumber,
 } from "../../src/constants/meetingSlots";
+import { showAlert, showConfirm } from "../../src/utils/dialog";
 
 export default function ScheduleScreen() {
   const router = useRouter();
   const appointments = useAppStore((state) => state.appointments);
   const dentalGroups = useAppStore((state) => state.dentalGroups);
+  const suppliers = useAppStore((state) => state.suppliers);
   const isAdminSchedule = useAppStore((state) => state.isAdminSchedule);
   const requestAdminToggle = useAppStore((state) => state.requestAdminToggle);
   const [appointmentModalVisible, setAppointmentModalVisible] = useState(false);
@@ -43,14 +44,30 @@ export default function ScheduleScreen() {
     );
   }
 
-  // One card per meeting (one delegate or speaker to one partner)
+  // One card per partner + dental group at a slot (several delegates share it)
   const entriesBySlot = useMemo(() => {
     const map = {};
     for (const slot of MEETING_SLOTS) {
       map[slot.slotNumber] = [];
     }
 
+    const grouped = {};
+
     for (const appointment of appointments || []) {
+      if (appointment.isBreak) continue;
+      if (
+        appointment.supplierId &&
+        !(suppliers || []).some((s) => s.id === appointment.supplierId)
+      ) {
+        continue;
+      }
+      if (
+        appointment.dentalGroupId &&
+        !(dentalGroups || []).some((g) => g.id === appointment.dentalGroupId)
+      ) {
+        continue;
+      }
+
       const slotNumber = toSlotNumber(
         appointment.slotNumber,
         appointment.slotTime
@@ -58,50 +75,69 @@ export default function ScheduleScreen() {
       if (!map[slotNumber]) continue;
 
       const isSpeaker = appointment.personType === "speaker";
-      map[slotNumber].push({
-        id: appointment.id,
-        kind: isSpeaker ? "speaker" : "delegate",
-        sample: appointment,
-        groupAppointments: [appointment],
-        supplierName: appointment.isBreak
-          ? "Break"
-          : appointment.supplierName || "—",
-        dentalGroupName: isSpeaker ? "—" : getDentalGroupName(appointment),
-        dentalGroupId: appointment.dentalGroupId || null,
-        delegateNames: [
-          appointment.personName || appointment.delegateName || "",
-        ].filter(Boolean),
-        speakerName: isSpeaker ? appointment.personName || "—" : "—",
-        isBreak: !!appointment.isBreak,
-      });
+      const supplierId = appointment.supplierId || "";
+      const groupId = appointment.dentalGroupId || null;
+      const key = groupId
+        ? slotNumber + "|" + supplierId + "|" + groupId
+        : slotNumber + "|" + appointment.id;
+
+      if (!grouped[key]) {
+        grouped[key] = {
+          id: key,
+          kind: isSpeaker ? "speaker" : "delegate",
+          sample: appointment,
+          groupAppointments: [],
+          supplierName: appointment.supplierName || "—",
+          dentalGroupName: isSpeaker ? "—" : getDentalGroupName(appointment),
+          dentalGroupId: groupId,
+          delegateNames: [],
+          speakerName: isSpeaker ? appointment.personName || "—" : "—",
+          isBreak: false,
+          slotNumber,
+        };
+      }
+
+      grouped[key].groupAppointments.push(appointment);
+      const name = appointment.personName || appointment.delegateName || "";
+      if (name && !grouped[key].delegateNames.includes(name)) {
+        grouped[key].delegateNames.push(name);
+      }
+    }
+
+    for (const entry of Object.values(grouped)) {
+      map[entry.slotNumber].push(entry);
     }
 
     return map;
-  }, [appointments, dentalGroups]);
+  }, [appointments, dentalGroups, suppliers]);
 
   function handleDeleteEntry(entry) {
+    const count = entry.delegateNames.length;
     const label =
       entry.kind === "speaker"
         ? entry.speakerName
-        : entry.delegateNames[0] || "this meeting";
+        : entry.dentalGroupName && entry.dentalGroupName !== "—"
+          ? entry.dentalGroupName +
+            (count ? " (" + count + " delegate" + (count === 1 ? "" : "s") + ")" : "")
+          : entry.delegateNames[0] || "this meeting";
 
-    Alert.alert(
-      entry.isBreak ? "Remove Break" : "Remove Meeting",
+    showConfirm(
+      "Remove Meeting",
       "Remove meeting between " + entry.supplierName + " and " + label + "?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteAppointment(entry.sample);
-            } catch (e) {
-              Alert.alert("Error", e.message);
-            }
-          },
-        },
-      ]
+      "Remove",
+      async () => {
+        try {
+          const toRemove =
+            entry.groupAppointments && entry.groupAppointments.length > 0
+              ? entry.groupAppointments
+              : [entry.sample];
+          for (const item of toRemove) {
+            await deleteAppointment(item);
+          }
+        } catch (e) {
+          showAlert("Error", e.message);
+        }
+      }
     );
   }
 
@@ -174,7 +210,11 @@ export default function ScheduleScreen() {
                           </Text>
                           {entry.delegateNames.length > 0 ? (
                             <View style={styles.nestedBlock}>
-                              <Text style={styles.nestedLabel}>Delegates</Text>
+                              <Text style={styles.nestedLabel}>
+                                {"Delegates (" +
+                                  entry.delegateNames.length +
+                                  ")"}
+                              </Text>
                               {entry.delegateNames.map((name) => (
                                 <Text key={name} style={styles.nestedName}>
                                   {"· " + name}

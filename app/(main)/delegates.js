@@ -7,8 +7,8 @@ import {
   ActivityIndicator,
   StyleSheet,
   Image,
-  Alert,
   TextInput,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -22,6 +22,7 @@ import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 import DelegateModal from "../../src/components/DelegateModal";
 import AppHeader from "../../src/components/AppHeader";
+import { showAlert, showConfirm } from "../../src/utils/dialog";
 
 export default function DelegatesScreen() {
   const router = useRouter();
@@ -60,23 +61,17 @@ export default function DelegatesScreen() {
   }, [activeEvent, setDelegates]);
 
   function handleDelete(delegate) {
-    Alert.alert(
+    showConfirm(
       "Remove Delegate",
       "Are you sure you want to remove " + delegate.name + "?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteDelegate(delegate.id);
-            } catch (e) {
-              Alert.alert("Error", e.message);
-            }
-          },
-        },
-      ]
+      "Remove",
+      async () => {
+        try {
+          await deleteDelegate(delegate.id);
+        } catch (e) {
+          showAlert("Error", e.message);
+        }
+      }
     );
   }
 
@@ -393,7 +388,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: typography.sm,
+    fontSize: Platform.select({ web: 16, default: typography.sm }),
     color: colors.textPrimary,
     padding: 0,
   },

@@ -9,13 +9,14 @@ import {
   FlatList,
   Image,
   ActivityIndicator,
-  Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { updateAgenda } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 
 function isSpeakerDelegate(delegate) {
   return delegate.isSpeaker === true || delegate.isSpeaker === "true";
@@ -69,7 +70,7 @@ export default function SessionSpeakersModal({ visible, onClose, session }) {
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message);
+      showAlert("Error", e.message);
     }
   }
 
@@ -84,8 +85,9 @@ export default function SessionSpeakersModal({ visible, onClose, session }) {
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
 

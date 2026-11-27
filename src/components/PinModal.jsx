@@ -14,6 +14,7 @@ import { verifyAdminPIN } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"];
 
@@ -96,8 +97,9 @@ export default function PinModal({ visible, onClose, onSuccess, tabName }) {
       transparent
       animationType="fade"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <Ionicons
             name="lock-closed"

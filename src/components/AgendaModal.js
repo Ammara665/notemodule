@@ -8,8 +8,8 @@ import {
   Pressable,
   TextInput,
   ActivityIndicator,
-  Alert,
   Image,
+  Platform,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,6 +17,8 @@ import { addAgenda, updateAgenda } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 
 const TYPE_OPTIONS = ["session", "meeting", "break", "social"];
 
@@ -76,7 +78,7 @@ export default function AgendaModal({ visible, onClose, item }) {
 
   async function handleSave() {
     if (title.trim() === "") {
-      Alert.alert("Required", "Please enter agenda title");
+      showAlert("Required", "Please enter agenda title");
       return;
     }
 
@@ -113,7 +115,7 @@ export default function AgendaModal({ visible, onClose, item }) {
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message);
+      showAlert("Error", e.message);
     }
   }
 
@@ -128,8 +130,9 @@ export default function AgendaModal({ visible, onClose, item }) {
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
 
@@ -373,7 +376,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: typography.md,
+    fontSize: Platform.select({ web: 16, default: typography.md }),
     color: colors.textPrimary,
   },
   descriptionInput: {

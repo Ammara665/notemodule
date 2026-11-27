@@ -6,15 +6,17 @@ import {
   StyleSheet,
   Image,
   ActivityIndicator,
-  Alert,
+  Platform,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import { Ionicons } from "@expo/vector-icons";
 import ImageSourceModal from "./ImageSourceModal";
+import ImageCropModal from "./ImageCropModal";
 import { uploadImageToCloudinary } from "../services/cloudinaryService";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { showAlert } from "../utils/dialog";
 
 const MAX_DIMENSION = 1280;
 const JPEG_QUALITY = 0.7;
@@ -29,11 +31,12 @@ export default function PhotoUploadField({
 }) {
   const [sourceModalVisible, setSourceModalVisible] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [cropAsset, setCropAsset] = useState(null);
 
   async function requestGalleryPermission() {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert(
+      showAlert(
         "Permission needed",
         "Please allow photo library access to upload images."
       );
@@ -45,7 +48,7 @@ export default function PhotoUploadField({
   async function requestCameraPermission() {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== "granted") {
-      Alert.alert(
+      showAlert(
         "Permission needed",
         "Please allow camera access to take photos."
       );
@@ -79,6 +82,16 @@ export default function PhotoUploadField({
     return result.uri;
   }
 
+  function clampCrop(pixels, imgW, imgH) {
+    let originX = Math.max(0, Math.round(pixels.x));
+    let originY = Math.max(0, Math.round(pixels.y));
+    let width = Math.max(1, Math.round(pixels.width));
+    let height = Math.max(1, Math.round(pixels.height));
+    if (originX + width > imgW) width = Math.max(1, imgW - originX);
+    if (originY + height > imgH) height = Math.max(1, imgH - originY);
+    return { originX, originY, width, height };
+  }
+
   async function handlePickedAsset(asset) {
     if (!asset?.uri || uploading) return;
 
@@ -88,10 +101,54 @@ export default function PhotoUploadField({
       const secureUrl = await uploadImageToCloudinary(preparedUri, folder);
       onChange(secureUrl);
     } catch (e) {
-      Alert.alert("Upload failed", e.message || "Could not upload image.");
+      showAlert("Upload failed", e.message || "Could not upload image.");
     } finally {
       setUploading(false);
     }
+  }
+
+  function afterPicked(asset) {
+    if (!asset?.uri) return;
+    if (Platform.OS === "web") {
+      setCropAsset(asset);
+      return;
+    }
+    handlePickedAsset(asset);
+  }
+
+  async function handleCropConfirm(croppedAreaPixels) {
+    const asset = cropAsset;
+    setCropAsset(null);
+    if (!asset?.uri) return;
+
+    if (!croppedAreaPixels) {
+      await handlePickedAsset(asset);
+      return;
+    }
+
+    try {
+      const imgW = asset.width || 0;
+      const imgH = asset.height || 0;
+      if (imgW > 0 && imgH > 0) {
+        const crop = clampCrop(croppedAreaPixels, imgW, imgH);
+        const result = await ImageManipulator.manipulateAsync(
+          asset.uri,
+          [{ crop }],
+          { compress: 1, format: ImageManipulator.SaveFormat.JPEG }
+        );
+        await handlePickedAsset({
+          ...asset,
+          uri: result.uri,
+          width: result.width,
+          height: result.height,
+        });
+        return;
+      }
+    } catch (_) {
+      // Fall back to the original photo so upload still works.
+    }
+
+    await handlePickedAsset(asset);
   }
 
   async function handleGallery() {
@@ -102,12 +159,12 @@ export default function PhotoUploadField({
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
-      allowsEditing,
+      allowsEditing: Platform.OS === "web" ? false : allowsEditing,
       quality: 0.8,
     });
 
     if (!result.canceled && result.assets?.[0]) {
-      await handlePickedAsset(result.assets[0]);
+      afterPicked(result.assets[0]);
     }
   }
 
@@ -118,12 +175,12 @@ export default function PhotoUploadField({
     if (!allowed) return;
 
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing,
+      allowsEditing: Platform.OS === "web" ? false : allowsEditing,
       quality: 0.8,
     });
 
     if (!result.canceled && result.assets?.[0]) {
-      await handlePickedAsset(result.assets[0]);
+      afterPicked(result.assets[0]);
     }
   }
 
@@ -187,6 +244,13 @@ export default function PhotoUploadField({
         }}
         onGallery={handleGallery}
         onCamera={handleCamera}
+      />
+
+      <ImageCropModal
+        visible={!!cropAsset}
+        imageUri={cropAsset?.uri}
+        onCancel={() => setCropAsset(null)}
+        onConfirm={handleCropConfirm}
       />
     </View>
   );

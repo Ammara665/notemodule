@@ -65,8 +65,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow DLS Connect to access your photos to upload images for panels, speakers, delegates, and partners.",
-          "cameraPermission": "Allow DLS Connect to use your camera to take photos for panels, speakers, delegates, and partners."
+          "photosPermission": "DLS Connect needs access to your photos so the organiser can add profile pictures and logos.",
+          "cameraPermission": "DLS Connect needs camera access so the organiser can take profile pictures."
         }
       ],
       "expo-sqlite",

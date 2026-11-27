@@ -8,12 +8,14 @@ import {
   Pressable,
   FlatList,
   ActivityIndicator,
-  Alert,
   Image,
   ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { createAppointment } from "../firebase/firestoreService";
+import {
+  createAppointment,
+  deleteAppointment,
+} from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
@@ -22,18 +24,40 @@ import {
   getSupplierLogoResizeMode,
   getSupplierLogoSource,
 } from "../constants/headlinePartner";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
+
+function isPersonAtSlot(appointment, person, slot) {
+  return (
+    (appointment.personId === person.id ||
+      appointment.delegateId === person.id) &&
+    sameSlot(
+      appointment.slotNumber,
+      appointment.slotTime,
+      slot.slotNumber,
+      slot.slotTime
+    )
+  );
+}
 
 function isBusyAtSlot(person, appointments, slot) {
   return appointments.some(
     (appointment) =>
-      (appointment.personId === person.id ||
-        appointment.delegateId === person.id) &&
-      sameSlot(
-        appointment.slotNumber,
-        appointment.slotTime,
-        slot.slotNumber,
-        slot.slotTime
-      )
+      !appointment.isBreak && isPersonAtSlot(appointment, person, slot)
+  );
+}
+
+function isOnBreakAtSlot(person, appointments, slot) {
+  return appointments.some(
+    (appointment) =>
+      appointment.isBreak && isPersonAtSlot(appointment, person, slot)
+  );
+}
+
+function findBreakAtSlot(person, appointments, slot) {
+  return appointments.find(
+    (appointment) =>
+      appointment.isBreak && isPersonAtSlot(appointment, person, slot)
   );
 }
 
@@ -191,11 +215,22 @@ export default function QuickAssignModal({
     );
   }
 
+  async function replaceBreakThenCreate(person, payload) {
+    const existingBreak = findBreakAtSlot(person, appointments, {
+      slotNumber: payload.slotNumber,
+      slotTime: payload.slotTime,
+    });
+    if (existingBreak) {
+      await deleteAppointment(existingBreak);
+    }
+    await createAppointment(payload);
+  }
+
   async function handleConfirm() {
     const slot = canonicalSlot(fixedSlot) || fixedSlot;
     if (mode === "delegate") {
       if (!selectedItem) {
-        Alert.alert("Select", "Please select one to continue");
+        showAlert("Select", "Please select one to continue");
         return;
       }
       setLoading(true);
@@ -218,23 +253,23 @@ export default function QuickAssignModal({
       } catch (e) {
         setLoading(false);
         if (e.message.includes("CONFLICT")) {
-          Alert.alert("Conflict", e.message.replace("CONFLICT:", ""));
+          showAlert("Conflict", e.message.replace("CONFLICT:", ""));
         } else {
-          Alert.alert("Error", e.message);
+          showAlert("Error", e.message);
         }
       }
       return;
     }
 
     if (selectedDelegateIds.length === 0 && !selectedItem) {
-      Alert.alert("Select", "Choose how many delegates for this meeting");
+      showAlert("Select", "Choose how many delegates for this meeting");
       return;
     }
 
     setLoading(true);
     try {
       if (selectedItem) {
-        await createAppointment({
+        await replaceBreakThenCreate(selectedItem, {
           personId: selectedItem.id,
           personName: selectedItem.name,
           personType:
@@ -256,7 +291,7 @@ export default function QuickAssignModal({
           selectedDelegateIds.includes(m.id)
         );
         for (const member of chosen) {
-          await createAppointment({
+          await replaceBreakThenCreate(member, {
             personId: member.id,
             personName: member.name,
             personType: "delegate",
@@ -278,9 +313,9 @@ export default function QuickAssignModal({
     } catch (e) {
       setLoading(false);
       if (e.message.includes("CONFLICT")) {
-        Alert.alert("Conflict", e.message.replace("CONFLICT:", ""));
+        showAlert("Conflict", e.message.replace("CONFLICT:", ""));
       } else {
-        Alert.alert("Error", e.message);
+        showAlert("Error", e.message);
       }
     }
   }
@@ -447,6 +482,11 @@ export default function QuickAssignModal({
                   active && selectedDelegateIds.includes(member.id);
                 const isSpeaker =
                   member.isSpeaker === true || member.isSpeaker === "true";
+                const onBreak = isOnBreakAtSlot(
+                  member,
+                  appointments,
+                  fixedSlot
+                );
                 return (
                   <TouchableOpacity
                     key={member.id}
@@ -484,6 +524,11 @@ export default function QuickAssignModal({
                             </Text>
                           </View>
                         ) : null}
+                        {onBreak ? (
+                          <View style={styles.typeTagBreak}>
+                            <Text style={styles.typeTagBreakText}>Break</Text>
+                          </View>
+                        ) : null}
                       </View>
                       {member.jobTitle ? (
                         <Text style={styles.jobTitle}>{member.jobTitle}</Text>
@@ -503,6 +548,7 @@ export default function QuickAssignModal({
               const selected = selectedItem?.id === person.id;
               const isSpeaker =
                 person.isSpeaker === true || person.isSpeaker === "true";
+              const onBreak = isOnBreakAtSlot(person, appointments, fixedSlot);
               return (
                 <TouchableOpacity
                   key={person.id}
@@ -539,6 +585,11 @@ export default function QuickAssignModal({
                           </Text>
                         </View>
                       ) : null}
+                      {onBreak ? (
+                        <View style={styles.typeTagBreak}>
+                          <Text style={styles.typeTagBreakText}>Break</Text>
+                        </View>
+                      ) : null}
                     </View>
                     {person.jobTitle ? (
                       <Text style={styles.jobTitle}>{person.jobTitle}</Text>
@@ -571,8 +622,9 @@ export default function QuickAssignModal({
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
 
@@ -874,6 +926,19 @@ const styles = StyleSheet.create({
     fontSize: typography.xs,
     fontWeight: typography.bold,
     color: colors.gold,
+  },
+  typeTagBreak: {
+    backgroundColor: colors.surfaceWarm,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  typeTagBreakText: {
+    fontSize: typography.xs,
+    fontWeight: typography.bold,
+    color: colors.textMuted,
   },
   category: {
     fontSize: typography.xs,

@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Image,
   TouchableOpacity,
-  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -25,6 +24,7 @@ import {
   getSupplierLogoResizeMode,
   getSupplierLogoSource,
 } from "../../../src/constants/headlinePartner";
+import { showAlert, showConfirm } from "../../../src/utils/dialog";
 
 export default function SupplierDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -77,47 +77,41 @@ export default function SupplierDetailScreen() {
 
   function handleDeleteSlot(display) {
     const appointment = display.sample;
-    Alert.alert(
+    showConfirm(
       "Remove Meeting",
       "Remove meeting with " +
         display.title +
         " at " +
         appointment.slotTime +
         "?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const toRemove = display.allAppointments || [appointment];
-              for (const item of toRemove) {
-                await deleteAppointment({
-                  id: item.id,
-                  delegateId: item.personId || item.delegateId,
-                  supplierId: item.supplierId,
-                  slotNumber: item.slotNumber,
-                  slotTime: item.slotTime,
-                  eventId: item.eventId,
-                  personType: item.personType || "delegate",
-                  personId: item.personId || item.delegateId,
-                  isBreak: !!item.isBreak,
-                });
-              }
-            } catch (e) {
-              Alert.alert("Error", e.message);
-            }
-          },
-        },
-      ]
+      "Remove",
+      async () => {
+        try {
+          const toRemove = display.allAppointments || [appointment];
+          for (const item of toRemove) {
+            await deleteAppointment({
+              id: item.id,
+              delegateId: item.personId || item.delegateId,
+              supplierId: item.supplierId,
+              slotNumber: item.slotNumber,
+              slotTime: item.slotTime,
+              eventId: item.eventId,
+              personType: item.personType || "delegate",
+              personId: item.personId || item.delegateId,
+              isBreak: !!item.isBreak,
+            });
+          }
+        } catch (e) {
+          showAlert("Error", e.message);
+        }
+      }
     );
   }
 
   if (!supplier) {
     return (
       <SafeAreaView style={styles.safe} edges={[]}>
-        <AppHeader showBack onBackPress={() => router.replace("/(main)/suppliers")} showEdit={false} />
+        <AppHeader showBack onBackPress={() => router.navigate("/(main)/suppliers")} showEdit={false} />
         <View style={styles.centered}>
           <Text style={styles.notFound}>Supplier not found</Text>
         </View>
@@ -127,7 +121,7 @@ export default function SupplierDetailScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={[]}>
-      <AppHeader showBack onBackPress={() => router.replace("/(main)/suppliers")} showEdit={false} />
+      <AppHeader showBack onBackPress={() => router.navigate("/(main)/suppliers")} showEdit={false} />
       <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.profileSection}>

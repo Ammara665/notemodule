@@ -3,7 +3,6 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Image,
   StyleSheet,
@@ -21,6 +20,7 @@ import {
   listenToDentalGroups,
 } from "../../src/firebase/firestoreService";
 import useAppStore from "../../src/store/useAppStore";
+import { showAlert, showConfirm } from "../../src/utils/dialog";
 
 export default function DentalGroupsScreen() {
   const router = useRouter();
@@ -47,20 +47,18 @@ export default function DentalGroupsScreen() {
   }, [activeEvent, setDentalGroups]);
 
   function handleDelete(group) {
-    Alert.alert("Remove Dental Group", "Remove " + group.name + "?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await deleteDentalGroup(group.id, group.memberIds || []);
-          } catch (e) {
-            Alert.alert("Error", e.message);
-          }
-        },
-      },
-    ]);
+    showConfirm(
+      "Remove Dental Group",
+      "Remove " + group.name + " and all of its delegates?",
+      "Remove",
+      async () => {
+        try {
+          await deleteDentalGroup(group.id, group.memberIds || []);
+        } catch (e) {
+          showAlert("Error", e.message);
+        }
+      }
+    );
   }
 
   return (
@@ -105,8 +103,7 @@ export default function DentalGroupsScreen() {
                   d.dentalGroupId === group.id ||
                   (group.memberIds || []).includes(d.id)
               );
-              const memberCount =
-                linkedDelegates.length || (group.memberIds || []).length;
+              const memberCount = linkedDelegates.length;
               const practicesCount = group.practicesCount || "0";
 
               return (
@@ -293,19 +290,19 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
   },
   logoWrap: {
-    width: 130,
-    height: 150,
+    width: 118,
+    height: 118,
     borderRadius: 14,
     overflow: "hidden",
     backgroundColor: colors.surfaceWarm,
   },
   logo: {
-    width: 130,
-    height: 150,
+    width: 118,
+    height: 118,
   },
   logoFallback: {
-    width: 110,
-    height: 110,
+    width: 118,
+    height: 118,
     borderRadius: 14,
     backgroundColor: colors.surfaceWarm,
     alignItems: "center",

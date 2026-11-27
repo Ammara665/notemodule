@@ -15,6 +15,7 @@ import {
   writeBatch,
   increment,
   serverTimestamp,
+  arrayRemove,
 } from "firebase/firestore";
 import {
   MEETING_SLOTS,
@@ -53,6 +54,32 @@ async function getSupplierSlotMeetings({
 function sameGroupBookings(meetings, dentalGroupId) {
   if (!dentalGroupId) return meetings.length === 0;
   return meetings.every((item) => item.dentalGroupId === dentalGroupId);
+}
+
+async function collectAppointmentDocs(filters) {
+  const byId = new Map();
+  for (const { field, value } of filters) {
+    if (value == null || value === "") continue;
+    const snap = await getDocs(
+      query(collection(db, "appointments"), where(field, "==", value))
+    );
+    snap.forEach((item) => byId.set(item.id, item));
+  }
+  return [...byId.values()];
+}
+
+function clearSlotsForPeople(slots, personIds) {
+  return (slots || []).map((slot) => {
+    if (slot.delegateId && personIds.has(slot.delegateId)) {
+      return {
+        ...slot,
+        delegateId: null,
+        delegateName: null,
+        dentalGroupId: null,
+      };
+    }
+    return slot;
+  });
 }
 
 async function adjustSpeakerMeetings(batch, personId, amount) {
@@ -189,7 +216,40 @@ export async function updateDelegate(delegateId, data) {
 
 export async function deleteDelegate(delegateId) {
   try {
-    await deleteDoc(doc(db, "delegates", delegateId));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "delegates", delegateId));
+
+    const groupsQuery = query(
+      collection(db, "dentalGroups"),
+      where("memberIds", "array-contains", delegateId)
+    );
+    const groupsSnap = await getDocs(groupsQuery);
+    groupsSnap.forEach((groupDoc) => {
+      batch.update(groupDoc.ref, { memberIds: arrayRemove(delegateId) });
+    });
+
+    const appointmentDocs = await collectAppointmentDocs([
+      { field: "personId", value: delegateId },
+      { field: "delegateId", value: delegateId },
+    ]);
+    const supplierIds = new Set();
+    appointmentDocs.forEach((item) => {
+      batch.delete(item.ref);
+      const supplierId = item.data().supplierId;
+      if (supplierId) supplierIds.add(supplierId);
+    });
+
+    const personIds = new Set([delegateId]);
+    for (const supplierId of supplierIds) {
+      const supplierRef = doc(db, "suppliers", supplierId);
+      const supplierSnap = await getDoc(supplierRef);
+      if (!supplierSnap.exists()) continue;
+      batch.update(supplierRef, {
+        slots: clearSlotsForPeople(supplierSnap.data().slots, personIds),
+      });
+    }
+
+    await batch.commit();
   } catch (error) {
     throw new Error(error.message);
   }
@@ -267,6 +327,18 @@ export async function addSupplier(data, meetingSlots) {
 export async function updateSupplier(supplierId, data) {
   try {
     await updateDoc(doc(db, "suppliers", supplierId), data);
+    if (data.name) {
+      const appointmentDocs = await collectAppointmentDocs([
+        { field: "supplierId", value: supplierId },
+      ]);
+      if (appointmentDocs.length > 0) {
+        const batch = writeBatch(db);
+        appointmentDocs.forEach((item) => {
+          batch.update(item.ref, { supplierName: data.name });
+        });
+        await batch.commit();
+      }
+    }
   } catch (error) {
     throw new Error(error.message);
   }
@@ -274,7 +346,15 @@ export async function updateSupplier(supplierId, data) {
 
 export async function deleteSupplier(supplierId) {
   try {
-    await deleteDoc(doc(db, "suppliers", supplierId));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "suppliers", supplierId));
+
+    const appointmentDocs = await collectAppointmentDocs([
+      { field: "supplierId", value: supplierId },
+    ]);
+    appointmentDocs.forEach((item) => batch.delete(item.ref));
+
+    await batch.commit();
   } catch (error) {
     throw new Error(error.message);
   }
@@ -895,6 +975,17 @@ export async function saveDentalGroupWithMembers({
     }
 
     const memberIds = [];
+    const idsToCheck = [
+      ...members.map((m) => m.delegateId).filter(Boolean),
+      ...previousMemberIds.filter(Boolean),
+    ];
+    const existingDelegateIds = new Set();
+    await Promise.all(
+      [...new Set(idsToCheck)].map(async (id) => {
+        const snap = await getDoc(doc(db, "delegates", id));
+        if (snap.exists()) existingDelegateIds.add(id);
+      })
+    );
 
     for (const member of members) {
       const name = (member.name || "").trim();
@@ -911,9 +1002,17 @@ export async function saveDentalGroupWithMembers({
         isSpeaker: member.isSpeaker === true || member.isSpeaker === "true",
       };
 
-      if (member.delegateId) {
+      if (member.delegateId && existingDelegateIds.has(member.delegateId)) {
         const delegateRef = doc(db, "delegates", member.delegateId);
         batch.update(delegateRef, payload);
+        memberIds.push(member.delegateId);
+      } else if (member.delegateId) {
+        const delegateRef = doc(db, "delegates", member.delegateId);
+        batch.set(delegateRef, {
+          ...payload,
+          totalMeetings: 0,
+          createdAt: serverTimestamp(),
+        });
         memberIds.push(member.delegateId);
       } else {
         const delegateRef = doc(collection(db, "delegates"));
@@ -930,6 +1029,7 @@ export async function saveDentalGroupWithMembers({
       (id) => id && !memberIds.includes(id)
     );
     for (const removedId of removedIds) {
+      if (!existingDelegateIds.has(removedId)) continue;
       const delegateRef = doc(db, "delegates", removedId);
       batch.update(delegateRef, {
         dentalGroupId: null,
@@ -938,6 +1038,17 @@ export async function saveDentalGroupWithMembers({
     }
 
     batch.update(groupRef, { memberIds });
+
+    const groupAppointments = await collectAppointmentDocs([
+      { field: "dentalGroupId", value: dentalGroupId },
+    ]);
+    groupAppointments.forEach((item) => {
+      batch.update(item.ref, {
+        dentalGroupName: groupData.name,
+        personOrganisation: groupData.name,
+      });
+    });
+
     await batch.commit();
     return dentalGroupId;
   } catch (error) {
@@ -950,10 +1061,35 @@ export async function deleteDentalGroup(groupId, memberIds = []) {
     const batch = writeBatch(db);
     batch.delete(doc(db, "dentalGroups", groupId));
 
-    for (const memberId of memberIds) {
-      if (!memberId) continue;
-      batch.update(doc(db, "delegates", memberId), {
-        dentalGroupId: null,
+    const ids = new Set(memberIds.filter(Boolean));
+    const linkedSnap = await getDocs(
+      query(collection(db, "delegates"), where("dentalGroupId", "==", groupId))
+    );
+    linkedSnap.forEach((delegateDoc) => ids.add(delegateDoc.id));
+
+    for (const memberId of ids) {
+      batch.delete(doc(db, "delegates", memberId));
+    }
+
+    const appointmentFilters = [{ field: "dentalGroupId", value: groupId }];
+    for (const memberId of ids) {
+      appointmentFilters.push({ field: "personId", value: memberId });
+      appointmentFilters.push({ field: "delegateId", value: memberId });
+    }
+    const appointmentDocs = await collectAppointmentDocs(appointmentFilters);
+    const supplierIds = new Set();
+    appointmentDocs.forEach((item) => {
+      batch.delete(item.ref);
+      const supplierId = item.data().supplierId;
+      if (supplierId) supplierIds.add(supplierId);
+    });
+
+    for (const supplierId of supplierIds) {
+      const supplierRef = doc(db, "suppliers", supplierId);
+      const supplierSnap = await getDoc(supplierRef);
+      if (!supplierSnap.exists()) continue;
+      batch.update(supplierRef, {
+        slots: clearSlotsForPeople(supplierSnap.data().slots, ids),
       });
     }
 

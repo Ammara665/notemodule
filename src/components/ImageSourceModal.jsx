@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 
 export default function ImageSourceModal({
   visible,
@@ -26,8 +27,9 @@ export default function ImageSourceModal({
       transparent
       animationType="slide"
       onRequestClose={onClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={onClose}>
         <Pressable
           style={[styles.card, { paddingBottom: bottomPad }]}
           onPress={() => {}}

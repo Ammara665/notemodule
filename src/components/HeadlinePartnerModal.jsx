@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   StyleSheet,
@@ -10,12 +9,15 @@ import {
   TextInput,
   TouchableOpacity,
   View,
+  Platform,
 } from "react-native";
 import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
 import { updateEvent, updateSupplier } from "../firebase/firestoreService";
 import useAppStore from "../store/useAppStore";
 import { isHeadlinePartner } from "../constants/headlinePartner";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 
 export default function HeadlinePartnerModal({ visible, onClose }) {
   const activeEvent = useAppStore((state) => state.activeEvent);
@@ -38,7 +40,7 @@ export default function HeadlinePartnerModal({ visible, onClose }) {
 
   async function handleSave() {
     if (!activeEvent?.id) {
-      Alert.alert("Error", "No active event found");
+      showAlert("Error", "No active event found");
       return;
     }
 
@@ -57,7 +59,7 @@ export default function HeadlinePartnerModal({ visible, onClose }) {
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message);
+      showAlert("Error", e.message);
     }
   }
 
@@ -72,8 +74,9 @@ export default function HeadlinePartnerModal({ visible, onClose }) {
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
 
@@ -165,7 +168,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: typography.md,
+    fontSize: Platform.select({ web: 16, default: typography.md }),
     color: colors.textPrimary,
   },
   descriptionInput: {

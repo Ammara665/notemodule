@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Image,
   TouchableOpacity,
-  Alert,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,6 +23,7 @@ import {
   MEETING_SLOTS,
   sameSlot,
 } from "../../../src/constants/meetingSlots";
+import { showAlert, showConfirm } from "../../../src/utils/dialog";
 
 export default function DelegateDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -39,7 +39,7 @@ export default function DelegateDetailScreen() {
 
   function handleDeleteAppointment(appointment) {
     const isGroupSlot = !!appointment.dentalGroupId;
-    Alert.alert(
+    showConfirm(
       appointment.isBreak ? "Remove Break" : "Remove Meeting",
       isGroupSlot
         ? appointment.isBreak
@@ -52,36 +52,30 @@ export default function DelegateDetailScreen() {
             " at " +
             appointment.slotTime +
             "?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              if (isGroupSlot) {
-                await clearDentalGroupSlot({
-                  dentalGroupId: appointment.dentalGroupId,
-                  slotNumber: appointment.slotNumber,
-                  appointments,
-                });
-              } else {
-                await deleteAppointment({
-                  id: appointment.id,
-                  delegateId: appointment.personId || appointment.delegateId,
-                  supplierId: appointment.supplierId,
-                  slotNumber: appointment.slotNumber,
-                  personType: appointment.personType || "delegate",
-                  personId: appointment.personId || appointment.delegateId,
-                  isBreak: !!appointment.isBreak,
-                });
-              }
-            } catch (e) {
-              Alert.alert("Error", e.message);
-            }
-          },
-        },
-      ]
+      "Remove",
+      async () => {
+        try {
+          if (isGroupSlot) {
+            await clearDentalGroupSlot({
+              dentalGroupId: appointment.dentalGroupId,
+              slotNumber: appointment.slotNumber,
+              appointments,
+            });
+          } else {
+            await deleteAppointment({
+              id: appointment.id,
+              delegateId: appointment.personId || appointment.delegateId,
+              supplierId: appointment.supplierId,
+              slotNumber: appointment.slotNumber,
+              personType: appointment.personType || "delegate",
+              personId: appointment.personId || appointment.delegateId,
+              isBreak: !!appointment.isBreak,
+            });
+          }
+        } catch (e) {
+          showAlert("Error", e.message);
+        }
+      }
     );
   }
 
@@ -264,7 +258,7 @@ export default function DelegateDetailScreen() {
                     onPress={() => {
                       if (!isAdminDelegates) return;
                       if (delegate.dentalGroupId) {
-                        Alert.alert(
+                        showAlert(
                           "Dental Group Slot",
                           "This delegate belongs to a dental group. Assign meetings from the Dental Group screen so all members get the same slot."
                         );

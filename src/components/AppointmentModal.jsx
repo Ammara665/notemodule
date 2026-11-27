@@ -8,7 +8,6 @@ import {
   Pressable,
   FlatList,
   ActivityIndicator,
-  Alert,
   Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -29,6 +28,8 @@ import {
   getSupplierLogoResizeMode,
   getSupplierLogoSource,
 } from "../constants/headlinePartner";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 
 export default function AppointmentModal({
   visible,
@@ -295,9 +296,9 @@ export default function AppointmentModal({
     } catch (e) {
       setLoading(false);
       if (e.message.includes("CONFLICT")) {
-        Alert.alert("Conflict", e.message.replace("CONFLICT:", ""));
+        showAlert("Conflict", e.message.replace("CONFLICT:", ""));
       } else {
-        Alert.alert("Error", e.message);
+        showAlert("Error", e.message);
       }
     }
   }
@@ -538,8 +539,9 @@ export default function AppointmentModal({
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
 

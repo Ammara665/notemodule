@@ -7,8 +7,8 @@ import {
   ActivityIndicator,
   StyleSheet,
   Image,
-  Alert,
   TextInput,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
@@ -24,6 +24,7 @@ import SupplierModal from "../../src/components/SupplierModal";
 import HeadlinePartnerModal from "../../src/components/HeadlinePartnerModal";
 import AppHeader from "../../src/components/AppHeader";
 import { isHeadlinePartner } from "../../src/constants/headlinePartner";
+import { showAlert, showConfirm } from "../../src/utils/dialog";
 
 const daydreamLogo = require("../../assets/images/daydream-green.jpg");
 
@@ -72,23 +73,17 @@ export default function SuppliersScreen() {
   }, [activeEvent, setSuppliers]);
 
   function handleDelete(supplier) {
-    Alert.alert(
+    showConfirm(
       "Remove Supplier",
       "Are you sure you want to remove " + supplier.name + "?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Remove",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await deleteSupplier(supplier.id);
-            } catch (e) {
-              Alert.alert("Error", e.message);
-            }
-          },
-        },
-      ]
+      "Remove",
+      async () => {
+        try {
+          await deleteSupplier(supplier.id);
+        } catch (e) {
+          showAlert("Error", e.message);
+        }
+      }
     );
   }
 
@@ -167,7 +162,7 @@ export default function SuppliersScreen() {
           </View>
 
             {description ? (
-              <Text style={styles.headlineDescription}>
+              <Text style={styles.headlineDescription} numberOfLines={2}>
                 {description}
               </Text>
             ) : isAdminSuppliers ? (
@@ -333,7 +328,7 @@ export default function SuppliersScreen() {
                       </View>
 
                       {supplier.description ? (
-                        <Text style={styles.description} numberOfLines={4}>
+                        <Text style={styles.description} numberOfLines={2}>
                           {supplier.description}
                         </Text>
                       ) : null}
@@ -450,7 +445,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: typography.sm,
+    fontSize: Platform.select({ web: 16, default: typography.sm }),
     color: colors.textPrimary,
     padding: 0,
   },

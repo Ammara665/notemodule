@@ -8,6 +8,7 @@ import useAppStore from "../../src/store/useAppStore";
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 import {
+  getActiveEvent,
   listenToDelegates,
   listenToSuppliers,
   listenToAppointments,
@@ -35,6 +36,7 @@ function TabLabel({ focused, children }) {
 export default function MainLayout() {
   const insets = useSafeAreaInsets();
   const activeEvent = useAppStore((state) => state.activeEvent);
+  const setActiveEvent = useAppStore((state) => state.setActiveEvent);
   const setDelegates = useAppStore((state) => state.setDelegates);
   const setSuppliers = useAppStore((state) => state.setSuppliers);
   const setAppointments = useAppStore((state) => state.setAppointments);
@@ -49,6 +51,20 @@ export default function MainLayout() {
   const bottomInset = Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
   const tabBarPaddingBottom = bottomInset > 0 ? bottomInset : 6;
   const tabBarHeight = 52 + tabBarPaddingBottom;
+
+  // Browser reload can land on /delegates etc. without splash, so load the event here.
+  useEffect(() => {
+    if (activeEvent?.id) return;
+    let cancelled = false;
+    getActiveEvent()
+      .then((event) => {
+        if (!cancelled && event) setActiveEvent(event);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeEvent?.id, setActiveEvent]);
 
   // Keep Firestore listeners alive for the whole main app session.
   // Splash used to start them then unsubscribe on unmount, which left the store stale.

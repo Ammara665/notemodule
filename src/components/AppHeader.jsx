@@ -3,6 +3,7 @@ import { StatusBar } from "expo-status-bar";
 import {
   Dimensions,
   Image,
+  Platform,
   StyleSheet,
   TouchableOpacity,
   View,
@@ -10,7 +11,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../constants/colors";
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+const { width: WINDOW_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+const SCREEN_WIDTH =
+  Platform.OS === "web" ? Math.min(WINDOW_WIDTH, 480) : WINDOW_WIDTH;
 
 function getHeaderHeight(insetsTop) {
   // Scale with screen width so logo + text fit; clamp for small/large phones
@@ -84,12 +87,12 @@ export default function AppHeader({
 
 const styles = StyleSheet.create({
   container: {
-    width: SCREEN_WIDTH,
+    width: Platform.OS === "web" ? "100%" : SCREEN_WIDTH,
     backgroundColor: colors.navyDark,
     overflow: "hidden",
   },
   logo: {
-    width: SCREEN_WIDTH,
+    width: Platform.OS === "web" ? "100%" : SCREEN_WIDTH,
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,

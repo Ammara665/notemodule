@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
-  Alert,
   Image,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -23,6 +22,7 @@ import {
 } from "../../src/firebase/firestoreService";
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
+import { showAlert, showConfirm } from "../../src/utils/dialog";
 
 function getTypeStyle(type) {
   if (type === "meeting") {
@@ -92,20 +92,18 @@ export default function AgendaScreen() {
   }
 
   function handleDelete(item) {
-    Alert.alert("Remove Agenda Item", "Remove " + item.title + "?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await deleteAgenda(item.id);
-          } catch (e) {
-            Alert.alert("Error", e.message);
-          }
-        },
-      },
-    ]);
+    showConfirm(
+      "Remove Agenda Item",
+      "Remove " + item.title + "?",
+      "Remove",
+      async () => {
+        try {
+          await deleteAgenda(item.id);
+        } catch (e) {
+          showAlert("Error", e.message);
+        }
+      }
+    );
   }
 
   useEffect(() => {

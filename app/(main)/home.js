@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   Dimensions,
+  Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -13,7 +14,9 @@ import AppHeader from "../../src/components/AppHeader";
 import { colors } from "../../src/constants/colors";
 import { typography } from "../../src/constants/typography";
 
-const { width } = Dimensions.get("window");
+const { width: WINDOW_WIDTH } = Dimensions.get("window");
+const width =
+  Platform.OS === "web" ? Math.min(WINDOW_WIDTH, 480) : WINDOW_WIDTH;
 const CARD_WIDTH = (width - 48) / 2;
 
 export default function HomeScreen() {

@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import {
     ActivityIndicator,
-    Alert,
     Modal,
     Pressable,
     StyleSheet,
@@ -10,6 +9,7 @@ import {
     TextInput,
     TouchableOpacity,
     View,
+    Platform,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import { colors } from "../constants/colors";
@@ -18,6 +18,8 @@ import { addSupplier, updateSupplier } from "../firebase/firestoreService";
 import { MEETING_SLOTS } from "../constants/meetingSlots";
 import useAppStore from "../store/useAppStore";
 import PhotoUploadField from "./PhotoUploadField";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 
 export default function SupplierModal({ visible, onClose, supplier }) {
   const [name, setName] = useState("");
@@ -42,7 +44,7 @@ export default function SupplierModal({ visible, onClose, supplier }) {
 
   async function handleSave() {
     if (name.trim() === "") {
-      Alert.alert("Required", "Please enter supplier name");
+      showAlert("Required", "Please enter supplier name");
       return;
     }
 
@@ -66,7 +68,7 @@ export default function SupplierModal({ visible, onClose, supplier }) {
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message);
+      showAlert("Error", e.message);
     }
   }
 
@@ -81,8 +83,9 @@ export default function SupplierModal({ visible, onClose, supplier }) {
       transparent
       animationType="slide"
       onRequestClose={handleClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={handleClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={handleClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
 
@@ -213,7 +216,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: typography.md,
+    fontSize: Platform.select({ web: 16, default: typography.md }),
     color: colors.textPrimary,
   },
   multilineInput: {

@@ -7,7 +7,6 @@ import {
   Pressable,
   FlatList,
   ActivityIndicator,
-  Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import {
@@ -20,6 +19,8 @@ import { colors } from "../constants/colors";
 import { typography } from "../constants/typography";
 import { sameSlot, canonicalSlot } from "../constants/meetingSlots";
 import { isHeadlinePartner } from "../constants/headlinePartner";
+import { showAlert } from "../utils/dialog";
+import { webModalBackdrop, webModalOverlay } from "../constants/webLayout";
 import { useState } from "react";
 
 export default function SlotAssignModal({
@@ -86,7 +87,7 @@ export default function SlotAssignModal({
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message.replace("CONFLICT:", "").trim());
+      showAlert("Error", e.message.replace("CONFLICT:", "").trim());
     }
   }
 
@@ -118,7 +119,7 @@ export default function SlotAssignModal({
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message.replace("CONFLICT:", "").trim());
+      showAlert("Error", e.message.replace("CONFLICT:", "").trim());
     }
   }
 
@@ -131,7 +132,7 @@ export default function SlotAssignModal({
       onClose();
     } catch (e) {
       setLoading(false);
-      Alert.alert("Error", e.message);
+      showAlert("Error", e.message);
     }
   }
 
@@ -141,8 +142,9 @@ export default function SlotAssignModal({
       transparent
       animationType="slide"
       onRequestClose={onClose}
+      style={webModalOverlay}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable style={[styles.backdrop, webModalBackdrop]} onPress={onClose}>
         <Pressable style={styles.card} onPress={() => {}}>
           <View style={styles.handleBar} />
           <View style={styles.header}>

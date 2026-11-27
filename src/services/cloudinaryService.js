@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+
 const CLOUD_NAME = process.env.EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME;
 const UPLOAD_PRESET = process.env.EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
 
@@ -8,6 +10,25 @@ function getUploadUrl() {
     );
   }
   return "https://api.cloudinary.com/v1_1/" + CLOUD_NAME + "/image/upload";
+}
+
+async function appendFile(formData, uri) {
+  const filename = uri.split("/").pop() || "upload.jpg";
+  const match = /\.(\w+)$/.exec(filename);
+  const type = match ? "image/" + match[1].toLowerCase() : "image/jpeg";
+
+  if (Platform.OS === "web") {
+    const response = await fetch(uri);
+    const blob = await response.blob();
+    formData.append("file", blob, filename);
+    return;
+  }
+
+  formData.append("file", {
+    uri,
+    name: filename,
+    type,
+  });
 }
 
 /**
@@ -22,15 +43,7 @@ export async function uploadImageToCloudinary(uri, folder) {
   const uploadUrl = getUploadUrl();
   const formData = new FormData();
 
-  const filename = uri.split("/").pop() || "upload.jpg";
-  const match = /\.(\w+)$/.exec(filename);
-  const type = match ? "image/" + match[1].toLowerCase() : "image/jpeg";
-
-  formData.append("file", {
-    uri,
-    name: filename,
-    type,
-  });
+  await appendFile(formData, uri);
   formData.append("upload_preset", UPLOAD_PRESET);
 
   if (folder) {

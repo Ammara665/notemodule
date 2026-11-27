@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { Platform, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { colors } from "../src/constants/colors";
 
@@ -7,7 +8,7 @@ import { colors } from "../src/constants/colors";
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
-  return (
+  const app = (
     <SafeAreaProvider>
       <Stack
         screenOptions={{
@@ -17,4 +18,22 @@ export default function RootLayout() {
       />
     </SafeAreaProvider>
   );
+
+  if (Platform.OS === "web") {
+    return (
+      <View
+        style={{
+          maxWidth: 480,
+          width: "100%",
+          alignSelf: "center",
+          flex: 1,
+          backgroundColor: colors.background,
+        }}
+      >
+        {app}
+      </View>
+    );
+  }
+
+  return app;
 }
